@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import ThunderCore
+import ThunderEngines
 import ThunderSession
 import ThunderUI
 
@@ -45,7 +46,13 @@ struct SettingsView: View {
             }
             Section("字幕") {
                 Toggle("顯示暫定譯文（句子還沒說完就先顯示，會被定稿取代）", isOn: $settings.showsProvisional)
-                Toggle("加速翻譯（OpenAI 的 Fast mode：每個翻譯請求快約 0.14 秒，翻譯的費用約 2 倍；下一場起生效）", isOn: $settings.fastTranslation)
+                Picker("加速翻譯", selection: $settings.translationSpeed) {
+                    Text("關閉").tag(TranslationSpeed.off)
+                    Text("只加速定稿").tag(TranslationSpeed.finals)
+                    Text("全部").tag(TranslationSpeed.all)
+                }
+                Text("全部：白字和灰字都快一點，翻譯費用約 2 倍。只加速定稿：白字快一點，灰字不變，額外費用較少。下一場起生效。")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("顯示模式", selection: $settings.displayMode) {
                     ForEach(DisplayMode.allCases) { Text($0.label).tag($0) }
                 }
