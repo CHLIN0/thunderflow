@@ -55,6 +55,6 @@ OPENAI_API_KEY=... $B/.build/release/thunderbench live Benchmarks/private/clips/
 | EN2002a | 260 | 171 | 398 | 52% |
 
 - 只加速定稿保住了白字的改善（中位數和「全部」一樣在 0.79–0.81 秒），灰字的第一個字回到基準。
-- 帶 priority 的請求只剩 42–57%，加速的額外翻譯費用約省一半（翻譯本身每小時只占 US$0.08–0.27，轉錄 US$1.02 仍然是大頭）。
+- 帶 priority 的請求只剩 42–57%，以請求數估計，加速的額外翻譯費用約省一半（實際要看各種請求的 token 數，還沒量；翻譯本身每小時只占 US$0.08–0.27，轉錄 US$1.02 仍然是大頭）。
 - 灰字第一個字：「全部」在會議上能快 0.2–0.25 秒，在講座上差別小；兩次「全部」之間就差到 0.26 秒（ES2004a），單次比較不足以下定論。
 - 驗收（B7）：只定稿時兩種暫定請求的 priority 都是 0、定稿類全部是 priority；新產生的 events.jsonl 欄位和基準完全相同，`provisional-sim.py real` 讀得進來（它的「每個字的延遲」在基準的事件檔上也是 nan，是腳本對這批資料的限制，不是格式變了）；App 以 `-translationSpeed finals` 自我檢查時印出 `tier=priority scope=finalsOnly`，設定頁選單顯示「只加速定稿」。
