@@ -47,7 +47,7 @@ BR 的原話（2026-11-30）：「另外還有把螢幕畫面擷取也做進來�
 5. **寫圖與提交**（不讓結束處理之後還有寫入）：
    - 一個序列的寫圖佇列，最多排 3 張，滿了就丟最新的並計數（面板顯示「略過 N 張」）。HEIC 用 ImageIO 寫在**場次資料夾以外**的暫存資料夾（`FileManager.default.temporaryDirectory/ThunderFlow-frames/<場次 UUID>/NNNN.heic`），寫完、關檔之後才進入提交；場次資料夾裡永遠不會有寫到一半的檔案。
    - **提交**＝在同一把鎖裡：確認畫面紀錄還是「開放」→ 把暫存檔搬進 `frames/NNNN-HHhMMmSSs.heic`（同一個磁碟就是 rename，否則複製完再刪暫存檔）→ 日誌加 `frame` → 已提交張數 +1 → 即時逐字稿加「〔畫面：…〕」。不開放了就刪掉暫存檔、什麼都不記。停止畫面紀錄時、App 啟動時，刪掉這個暫存資料夾裡的舊檔。
-   - **停止順序**：停止錄音時，`AppModel.stop` **在 `LiveRecording.stop`（也就是 `RecordingSession.finish` 關日誌之前）** 先停畫面紀錄：停掉串流 → 不再收新的格子 → 等佇列做完，最多 3 秒 → 在鎖裡把「開放」設成 false（之後才完成的寫圖會在提交時被丟掉）→ 日誌 `screen on:false why:stopped`。之後才照原本的流程停止錄音。
+   - **停止順序**：停止錄音時，`AppModel.stop` **在 `agentRecordingStopping` 與 `LiveRecording.stop`（也就是 `RecordingSession.finish` 關日誌）之前** 先停畫面紀錄（host 2026-11-30 補充：提交後的 `live-status.json` 更新也要排在 `agentRecordingStopping` 之前）：停掉串流 → 不再收新的格子 → 等佇列做完，最多 3 秒 → 在鎖裡把「開放」設成 false（之後才完成的寫圖會在提交時被丟掉）→ 日誌 `screen on:false why:stopped`。之後才照原本的流程停止錄音。
    - 寫圖失敗：只記 log 與一次橫幅，錄音不受影響。
 6. **日誌、檔案與復原**（只增不改，`schemaVersion` 維持 1）：
    - `{"k":"screen","on":true,"at":<音訊時間>,"target":"<視窗標題或螢幕名稱>","preset":"standard","why":"user|targetChanged|resumed"}`、`{"k":"screen","on":false,"at":<音訊時間>,"why":"user|paused|thermal|stopped|targetGone|error"}`
@@ -55,6 +55,7 @@ BR 的原話（2026-11-30）：「另外還有把螢幕畫面擷取也做進來�
    - **已提交的圖＝日誌裡有 `frame` 紀錄、而且檔案存在。** 張數一律由此算出；`session.json` 不加欄位。
    - 當機後復原：`frames/` 裡不會有暫存檔（寫在外面）；App 啟動時刪掉外面的暫存資料夾；有檔案沒有日誌紀錄的圖保留但不算（log 記一筆）；有日誌紀錄但檔案不見的不算。復原後畫面紀錄是關的。復原與結束處理的測試要涵蓋這三種。
 7. **給 agent**：
+   - 每次提交成功後，經過 `AgentEntryWiring` 的狀態更新佇列排一次 `live-status.json` 更新（不靠逐字稿有沒有變；host 2026-11-30 補充）。
    - `live-status.json` 的 `files` 加 `"frames"`（一律存在：沒有已提交的圖時是 null，有了是 `"frames/"`）、頂層 `"frameCount"`（一律存在，已提交張數，沒有時是 0）。和既有的 `files.*` 一樣鍵固定、值可以是 null（host 2026-11-30 回覆 builder：既有 LiveStatusTests 的鍵集合斷言只加這兩個鍵，獨立 `test:` 提交）。
    - agent 提示在「錄音中的即時逐字稿」那一行之後加一行：`- 畫面：{byIdPath}/frames/（投影片換頁時存的圖；檔名裡是錄音時間，例如 0003-00h12m40s，對應逐字稿的 ### 00:12:40 附近）`。這會改到 A2 的逐字比對：**用獨立的 `test:` 提交照新的規格更新 A2 的預期文字**（host 核准），不可以放寬比對。
    - 限制（寫進 DESIGN.md）：「〔畫面：…〕」只在錄音中的即時逐字稿；結束後即時逐字稿會刪掉，`transcript.md` 不插圖（延後），對應靠檔名的錄音時間。
