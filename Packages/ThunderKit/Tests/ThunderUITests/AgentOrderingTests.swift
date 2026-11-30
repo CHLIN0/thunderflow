@@ -232,4 +232,47 @@ struct AgentOrderingTests {
         #expect(try LiveStatus.read(from: second).state == .recording)
         #expect(!secondReporter.isFinished)
     }
+
+    @Test("順序點上停止的前面還排著別的工作時：結束處理等停止做完才開始寫，第一筆寫入之前 current 已經移除、狀態是 finishing")
+    func finalizationWaitsForQueuedStop() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.working, state: .finalizing, journal: true)
+        let id = try directory.loadMeta().id
+        let reporter = LiveStatusReporter(directory: directory) { .init(state: .recording, elapsed: 3, source: "系統音訊") }
+        defer { reporter.stop() }
+        roots.entry.recordingStarted(id: id, reporter: reporter)
+        // 順序點上先排一件做到一半的工作（另一場的「複製給 agent」停在算好狀態的時候）
+        let other = try AgentFixture.session(in: roots.library, folder: "other", state: .complete, liveLines: nil)
+        let entered = LockedValue(false)
+        let release = LockedValue(false)
+        defer { release.withValue { $0 = true } }
+        let holding = AgentEntry(hub: roots.hub, workingRoot: roots.working, libraryRoot: roots.library) { point in
+            guard point == .copyComputed else { return }
+            entered.withValue { $0 = true }
+            waitOnThread(release, seconds: 20)
+        }
+        let copied = LockedValue(false)
+        onThread(copied) { _ = try? holding.prepareCopy(other) }
+        #expect(await waitUntil { entered.value })
+
+        roots.entry.recordingStopping(reporter: reporter, wait: false)
+        let log = LockedValue<[(Bool, LiveStatus.State?)]>([])
+        let hub = roots.hub
+        let entry = roots.entry
+        let final = Task.detached {
+            try await entry.finalize(directory, with: roots.finalizer()) { _, current in
+                // 每一步寫完之後當下的樣子（第一步之前的寫入看 blocks.jsonl 的有無）
+                log.withValue { $0.append((exists(hub.currentURL), try? LiveStatus.read(from: current).state)) }
+            }
+        }
+        // 停止還排在後面時，結束處理不能先寫
+        let wroteEarly = await waitUntil(timeout: .seconds(1)) { FileManager.default.fileExists(atPath: directory.blocksURL.path) }
+        let currentWhenWritten = exists(roots.hub.currentURL)
+        release.withValue { $0 = true }
+        _ = try await final.value
+        #expect(!wroteEarly || !currentWhenWritten)
+        #expect(log.value.allSatisfy { !$0.0 })
+        #expect(await waitUntil { copied.value })
+    }
 }
