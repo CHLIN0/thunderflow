@@ -1,0 +1,154 @@
+import Foundation
+import Testing
+import ThunderCore
+import ThunderSession
+import ThunderTestKit
+import ThunderUI
+
+/// 在自己的執行緒上做會等待的事（測試的 async 函式不占住執行緒池），做完把 `done` 設成 true。
+private func onThread(_ done: LockedValue<Bool>, _ work: @escaping @Sendable () -> Void) {
+    Thread.detachNewThread {
+        work()
+        done.withValue { $0 = true }
+    }
+}
+
+/// 在交錯的時機點上（自己的執行緒，不是測試的執行緒池）等另一條執行緒做完，最多 `seconds` 秒。
+/// 那條執行緒被排在後面（等同一個順序點）時，一定等到時限；沒有被排在後面時，很快就做完。
+private func waitOnThread(_ done: LockedValue<Bool>, seconds: Double = 1) {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !done.value, Date() < deadline { usleep(5_000) }
+}
+
+@Suite("agent 入口：所有寫入依序、照當下的真實狀態（盲審 R1）")
+struct AgentOrderingTests {
+    // MARK: R1-1
+
+    @Test("重新整理掃描之後，結束處理把資料夾搬進 Library、寫好新的入口：重新整理不把入口改回已經不在的舊位置")
+    func refreshDoesNotRegressPublishedLink() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.working, state: .finalizing)
+        let id = try directory.loadMeta().id
+        try roots.hub.link(id, to: directory.url)
+        let published = roots.library.appendingPathComponent("2026-12-02 1030 Building Agents", isDirectory: true)
+        let other = roots.entry
+        let wrote = LockedValue(false)
+        let entry = AgentEntry(hub: roots.hub, workingRoot: roots.working, libraryRoot: roots.library) { point in
+            guard point == .refreshScanned else { return }
+            // 結束處理的發布：先搬，再（從另一條執行緒）修正入口
+            try? FileManager.default.moveItem(at: directory.url, to: published)
+            onThread(wrote) { other.sessionChanged(SessionDirectory(url: published)) }
+            waitOnThread(wrote)
+        }
+        let refreshed = LockedValue(false)
+        onThread(refreshed) { entry.refresh() }
+
+        #expect(await waitUntil(timeout: .seconds(10)) { refreshed.value && wrote.value })
+        #expect(roots.hub.target(roots.hub.entryURL(for: id)) == published.standardPath)
+        #expect(roots.hub.target(roots.hub.aliasURL(for: id)) == published.standardPath)
+    }
+
+    @Test("連結不會指向不存在的資料夾：入口丟出錯誤、什麼都不建；current 也不建")
+    func neverLinksMissingTarget() throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let missing = roots.working.appendingPathComponent("gone", isDirectory: true)
+        let id = UUID()
+        #expect(throws: (any Error).self) { try roots.hub.link(id, to: missing) }
+        #expect(!exists(roots.hub.entryURL(for: id)))
+        #expect(!exists(roots.hub.aliasURL(for: id)))
+        #expect(throws: (any Error).self) { try roots.hub.setCurrent(missing) }
+        #expect(!exists(roots.hub.currentURL))
+    }
+
+    // MARK: R1-2
+
+    @Test("開始的工作排在停止之後才做（較晚執行）：不重建 current、不把狀態寫回 recording")
+    func startAfterStopDoesNotResurrectCurrent() throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.working)
+        let id = try directory.loadMeta().id
+        let reporter = LiveStatusReporter(directory: directory) { .init(state: .recording, elapsed: 3, source: "系統音訊") }
+        defer { reporter.stop() }
+
+        roots.entry.recordingStopping(reporter: reporter)
+        roots.entry.recordingStarted(id: id, reporter: reporter)
+
+        #expect(!exists(roots.hub.currentURL))
+        #expect(try LiveStatus.read(from: directory).state == .finishing)
+    }
+
+    @Test("按停止之後，錄音中的狀態不會再被寫回：之後的 update 不寫")
+    func reporterCannotRegressAfterFinish() throws {
+        let tmp = try TemporaryDirectory()
+        defer { tmp.remove() }
+        let directory = try AgentFixture.session(in: tmp.url, state: .complete)
+        let reporter = LiveStatusReporter(directory: directory) { .init(state: .recording, elapsed: 3, source: "系統音訊") }
+        reporter.finish()
+        // 結束處理寫好 finished
+        try LiveStatus.make(directory: directory).write(to: directory)
+
+        _ = try? reporter.update()
+        reporter.tick(at: .now + .seconds(60))
+
+        #expect(try LiveStatus.read(from: directory).state == .finished)
+    }
+
+    // MARK: R1-3
+
+    @Test("「複製給 agent」算好狀態之後，結束處理做完並寫了 finished：最後留下的是 finished，不是較舊的 finishing")
+    func copyDoesNotOverwriteFinished() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.library, folder: "copy", state: .finalizing, liveLines: nil)
+        let other = roots.entry
+        let wrote = LockedValue(false)
+        let entry = AgentEntry(hub: roots.hub, workingRoot: roots.working, libraryRoot: roots.library) { point in
+            guard point == .copyComputed else { return }
+            // 結束處理的最後一步：session.json 改成 complete，再（從另一條執行緒）寫狀態
+            var meta = try! directory.loadMeta()
+            meta.state = .complete
+            try! directory.saveMeta(meta)
+            onThread(wrote) { other.sessionChanged(directory) }
+            waitOnThread(wrote)
+        }
+        let copied = LockedValue(false)
+        onThread(copied) { _ = try? entry.prepareCopy(directory) }
+
+        #expect(await waitUntil(timeout: .seconds(10)) { copied.value && wrote.value })
+        #expect(try LiveStatus.read(from: directory).state == .finished)
+    }
+
+    @Test("結束處理沒有剩下的步驟（已經做完）時也寫一次狀態：finished")
+    func finalizeWithNothingPendingWritesStatus() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.library, folder: "done", state: .complete, liveLines: nil) {
+            $0.completedSteps = ["blocks", "transcript", "audio", "publish", "summary"]
+        }
+        try await roots.entry.finalize(directory, with: roots.finalizer())
+        #expect(try LiveStatus.read(from: directory).state == .finished)
+    }
+
+    // MARK: R1-4（App 的順序：不等待地交出去，照交出去的順序做）
+
+    @Test("不等待地交出去的工作照交出去的順序做：開始、停止之後 current 不在，之後的同步呼叫看得到兩件都做完")
+    func queuedWorkRunsInOrder() throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.working)
+        let id = try directory.loadMeta().id
+        let reporter = LiveStatusReporter(directory: directory) { .init(state: .recording, elapsed: 3, source: "系統音訊") }
+        defer { reporter.stop() }
+
+        roots.entry.recordingStarted(id: id, reporter: reporter, wait: false)
+        roots.entry.recordingStopping(reporter: reporter, wait: false)
+        roots.entry.refresh()
+
+        #expect(!exists(roots.hub.currentURL))
+        #expect(roots.hub.target(roots.hub.entryURL(for: id)) == directory.url.standardPath)
+        #expect(try LiveStatus.read(from: directory).state == .finishing)
+    }
+}

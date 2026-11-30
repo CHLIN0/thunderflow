@@ -67,11 +67,14 @@ public struct AgentHub: Sendable {
     /// - 同一場兩邊都有（搬進 Library 的途中）時指向 Library 的那一份。
     /// - 兩個根目錄都列得出來時，才移除確認不見的連結：不在這次的清單裡、而且指向的資料夾不存在。
     ///   有一邊讀不到（不存在、iCloud 暫時不在、沒有權限）時這次只新增與修正，不移除、也不接手別人的別名。
-    public func refresh(working: URL, library: URL) {
+    ///
+    /// - Parameter afterScan: 掃描完、還沒寫任何連結時呼叫（測試用來安排交錯的時機）。
+    public func refresh(working: URL, library: URL, afterScan: (() -> Void)? = nil) {
         let readable = Self.isListable(working) && Self.isListable(library)
         var located: [UUID: URL] = [:]
         for item in SessionLibrary.list(root: working) { located[item.id] = item.directory.url }
         for item in SessionLibrary.list(root: library) { located[item.id] = item.directory.url }
+        afterScan?()
         do {
             try FileManager.default.createDirectory(at: byIDDirectory, withIntermediateDirectories: true)
         } catch {

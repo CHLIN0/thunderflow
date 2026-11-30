@@ -12,10 +12,23 @@ public struct AgentEntry: Sendable {
     public let workingRoot: URL
     public let libraryRoot: URL
 
-    public init(hub: AgentHub, workingRoot: URL, libraryRoot: URL) {
+    /// 測試用來安排交錯的時機點。
+    public enum Checkpoint: Sendable {
+        /// 重新整理掃描完、還沒寫任何連結。
+        case refreshScanned
+        /// 「複製給 agent」算好狀態、還沒寫出去。
+        case copyComputed
+    }
+
+    private let checkpoint: (@Sendable (Checkpoint) -> Void)?
+
+    public init(
+        hub: AgentHub, workingRoot: URL, libraryRoot: URL, checkpoint: (@Sendable (Checkpoint) -> Void)? = nil
+    ) {
         self.hub = hub
         self.workingRoot = workingRoot
         self.libraryRoot = libraryRoot
+        self.checkpoint = checkpoint
     }
 
     /// App 啟動時：移除 `current`（啟動時不可能正在錄）；工作目錄裡異常結束的場次（`session.json` 還是 recording、
@@ -32,12 +45,12 @@ public struct AgentEntry: Sendable {
     }
 
     /// 重新整理連結（App 啟動、回到前景）：照工作目錄與 Library 底下一層的場次修正，確認不見的移除。
-    public func refresh() {
-        hub.refresh(working: workingRoot, library: libraryRoot)
+    public func refresh(wait: Bool = true) {
+        hub.refresh(working: workingRoot, library: libraryRoot) { checkpoint?(.refreshScanned) }
     }
 
     /// 開始錄音：建立入口與 `current`，寫第一份狀態，開始錄音中的定時更新。
-    public func recordingStarted(id: UUID, reporter: LiveStatusReporter) {
+    public func recordingStarted(id: UUID, reporter: LiveStatusReporter, wait: Bool = true) {
         let directory = reporter.directory.url
         attempt("建立入口") { try hub.link(id, to: directory) }
         attempt("建立 current") { try hub.setCurrent(directory) }
@@ -46,7 +59,7 @@ public struct AgentEntry: Sendable {
     }
 
     /// 按了停止：停止定時更新、寫 finishing、移除 `current`。
-    public func recordingStopping(reporter: LiveStatusReporter) {
+    public func recordingStopping(reporter: LiveStatusReporter, wait: Bool = true) {
         reporter.finish()
         hub.clearCurrent()
     }
@@ -89,6 +102,7 @@ public struct AgentEntry: Sendable {
             status = try reporter.update()
         } else {
             status = try LiveStatus.make(directory: directory)
+            checkpoint?(.copyComputed)
             try status.write(to: directory)
         }
         try hub.link(status.id, to: directory.url)
