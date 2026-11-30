@@ -461,12 +461,13 @@ struct FloatingCaptionsView: View {
 ///
 ///     ThunderFlow -selfTestFile <音檔> [-selfTestSeconds 30] [-selfTestSnapshot <路徑前綴>] [-selfTestMark YES]
 ///                 [-selfTestWorkshop <教材網址>] [-selfTestQuit YES] [-libraryPath <資料夾>] [-workingPath <資料夾>]
-///                 [-apiKeyFromStdin YES]
+///                 [-apiKeyFromStdin YES] [-agentPath <資料夾>]
 ///
 /// 截圖依序是開始前（`-idle.png`）、錄音中（`-live.png`）、結束後的詳細頁（`-detail.png`）、設定頁（`-settings.png`），
 /// 以及從設定頁切回過去錄音、還沒選任何一場時的清單（`-library.png`，同時印出清單有幾列、看得到幾列）。
 /// `-selfTestMark YES` 在錄音中的截圖前 1 秒標記一次重點，截圖裡就看得到提示與字幕的旗子。用法見 CLAUDE.md。
 /// `-selfTestWorkshop <網址>` 開始錄音後下載這份教材、等它下載完才停止，並印出錄音中與結束後可以複製的路徑（D34）。
+/// 錄音中（截圖之後）與結束後各按一次「複製給 agent」，印出 hub 的連結、`live-status.json` 與剪貼簿的內容（F1）。
 @MainActor
 enum SelfTest {
     static func runIfRequested(_ model: AppModel) {
@@ -537,6 +538,8 @@ enum SelfTest {
                 }
             }
             if let prefix { snapshot(to: prefix + "-live.png") }
+            // 截圖之後才按「複製給 agent」：提示不蓋掉截圖裡標記重點的提示
+            await reportAgent(model, phase: "recording")
             await model.stop()
             // 停止可能是別的地方先觸發的（音檔播完、使用者按了停止）：等它做完
             while model.liveState != .idle { try? await Task.sleep(for: .milliseconds(100)) }
@@ -567,6 +570,7 @@ enum SelfTest {
                         + "waitsForTitle=\(paths.waitsForTitle) liveTranscriptLeft=\(leftover) "
                         + "materials=\(WorkshopPanel.materials(in: latest.directory))")
             }
+            await reportAgent(model, phase: "finished")
             let states = model.sessions.map { "\($0.meta.title.isEmpty ? "未命名" : $0.meta.title)｜\($0.meta.state.rawValue)｜\(Int($0.meta.durationSeconds)) 秒｜失敗的步驟 \($0.meta.failedSteps)" }
             print("selfTest: done banner=\(model.banner ?? "-") sessions=\(states)")
             if defaults.bool(forKey: "selfTestQuit") { NSApp.terminate(nil) }

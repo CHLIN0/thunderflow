@@ -168,7 +168,7 @@ public final class RecordingSession: @unchecked Sendable {
     public var isPaused: Bool { pausedFlag.load(ordering: .acquiring) }
 
     /// 這一場到目前為止用過的音訊來源（D35），格式和結束時寫進 `session.json` 的 `source` 相同，例如「系統音訊、MacBook Pro 麥克風」。
-    public var sources: String { "" }
+    public var sources: String { sourceNames.withLock { $0.joined(separator: "、") } }
 
     /// 錄音檔寫不進去（例如磁碟滿了）而沒有錄到的長度（秒）。可以從任何執行緒讀取。
     public var unrecordedSeconds: Double {
@@ -444,7 +444,7 @@ public final class RecordingSession: @unchecked Sendable {
         let totals = accounting.withLock { $0 }
         var meta = initialMeta
         meta.state = .finalizing
-        meta.source = sourceNames.withLock { $0.joined(separator: "、") }
+        meta.source = sources
         meta.durationSeconds = durationSeconds
         meta.billedAudioSeconds = totals.billedAudioSeconds
         // 完整性計數一次寫齊（包括收音端的），在交出鎖之前：交出之後別的程式就可能開始改寫 session.json
