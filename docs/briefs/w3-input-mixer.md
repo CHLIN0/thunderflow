@@ -25,41 +25,45 @@ BR 的原話（2026-11-30）：「我是覺得即時翻譯下面可以秀出當�
 
 1. **混音的控制值**：每個來源一組 `gain`（0.0–2.0，預設 1.0）與 `muted`（預設 false），存成 atomic（Float 的位元），callback 只讀、不上鎖、不配置記憶體。混音順序：每個來源平均之後乘上 `muted ? 0 : gain`，再相加、限幅 ±1（現有的限幅）。
    - **單一來源也有一列**，同樣可以調：單一來源也走「一組」的路（或在現有的直接寫入路徑乘上 gain），但 **gain 是 1.0、沒有靜音時，輸出要和現在逐位元相同**（現有的 CaptureMixer 測試照樣通過，另加一個測試比對）。
-   - 控制值掛在「來源」上（電腦聲音、裝置 UID、音檔），不是掛在串流的位置上：換來源、裝置不見縮小組合後，還在的來源保留原本的大小與靜音。
-2. **每個來源的即時音量**：每個來源多一個「最近的音量」atomic（這一次 callback 的峰值，乘上 gain 之前；靜音時照樣量，畫面上看得到它其實有聲音）。畫面每次更新時讀它，用和現有 `LevelMeterView` 一樣的衰減。`sourcePeaks`（到目前為止最大）保留給 diagnose。
+   - **音檔來源**（測試用）不經過 `CaptureMixer`：`FilePlayer` 自己把音檔混成單聲道寫進 RingBuffer（`FilePlayer.swift` 約 60 行）。它也要接同一種控制值：寫進 RingBuffer 之前乘上 `muted ? 0 : gain`、限幅，並更新「最近音量」。來源鍵是 `file`。gain 1.0 沒靜音時輸出和現在逐位元相同。
+   - **控制值的身分跟著「選擇」走**（`sourceKeys` 的鍵：`system`、裝置 UID、`""`＝系統預設的麥克風、`file`），不是跟著實際用的裝置、也不是串流的位置：系統預設的麥克風改用了別的裝置（fallback）時，那一列的名稱顯示實際的裝置，控制值仍是 `""` 那一組。`LiveRecording` 對外提供「目前每一列：來源鍵、顯示名稱、控制值、最近音量」，面板只讀它。
+   - **初始值的順序**：一個來源加入收音時（開始錄音、換來源加進來、拿掉後又加回來），大小用 `sourceGains` 記住的值，沒有記過就是 100%；靜音一律是沒有。錄音中拖動滑桿時立刻寫回 `sourceGains`，所以「這一場的值」和「記住的值」不會分岔。換來源、裝置不見縮小組合時，還在的來源保留目前的大小與靜音。
+2. **每個來源的即時音量**：每個來源多一個「最近的音量」atomic（這一次 callback 的峰值，乘上 gain 之前；靜音時照樣量，畫面上看得到它其實有聲音）。畫面和現有的 `LevelMeterView` 一樣直接把讀到的最新值換成亮幾格，不做衰減；更新頻率和它相同。`sourcePeaks`（到目前為止最大）保留給 diagnose。
 3. **畫面：輸入面板**（字幕區下方，錄音中與暫停中顯示；沒在錄時不顯示）
    - 每個來源一列：名稱（和來源選單同一份名稱＋種類）、音量條、大小滑桿（0–200%，旁邊顯示數字，例如「100%」）、靜音按鈕（喇叭圖示，靜音時是劃掉的喇叭，滑鼠停留「靜音」／「取消靜音」）。
-   - 面板可以收起來（標題列「輸入」，點一下收起或展開；記住收起的狀態）。收起時只剩標題列與一個小的總音量。
-   - 音量條、數字這些會一直變的部分照 D31 用 AppKit 自己畫，SwiftUI 不參與每一次更新；拖動滑桿時才更新設定。錄音中的 CPU 不可以比 base 增加超過 1 個百分點（`make measure-recording` 或 `-reportPerf YES` 量，前後各一次）。
+   - 面板可以收起來（標題列「輸入」，點一下收起或展開）。收起的狀態記在設定的 `inputPanelCollapsed`（Bool，預設 false，經過 AppSettings，所以自我檢查的 `-selfTestDefaultsSuite` 也適用）。收起時只剩標題列與一個小的總音量。
+   - 音量條、數字這些會一直變的部分照 D31 用 AppKit 自己畫，SwiftUI 不參與每一次更新；拖動滑桿時才更新設定。錄音中的 CPU 不可以比 base 增加超過 1 個百分點：用 `make measure-recording`（看得到的視窗、取樣 process CPU）量 base（ca0e1b9）、面板展開、面板收起三次。`-reportPerf YES` 只報開始時間與主執行緒卡頓，只當補充。
    - 全部的來源都靜音時，面板標題顯示「全部靜音中」，收不到聲音的提醒（`SilenceWarning`）不出現。
    - 雙擊滑桿回到 100%。
 4. **記住的值**：每個來源的大小記在設定（新的 UserDefaults 鍵 `sourceGains`：`[來源鍵: Double]`，來源鍵和 `sourceKeys` 同一種寫法）。**靜音不記**：每一場開始時都是沒有靜音（避免上一場靜音了忘記、下一場收不到聲音）。自我檢查用 `-selfTestDefaultsSuite`（F3）時寫進那個 suite。
 5. **日誌與逐字稿**：靜音與取消靜音各記一筆新的日誌紀錄 `{"k":"mix","src":"電腦聲音","mute":true}`（只增不改：不認識的讀取端會跳過，`schemaVersion` 維持 1）；即時逐字稿寫「〔靜音：電腦聲音〕」「〔取消靜音：電腦聲音〕」。拖動大小不記（太頻繁）。DESIGN.md 5.9 節的日誌說明一起更新。
 6. **和來源選單的分工**：來源選單的勾選＝要不要收這個裝置（改了會重新開始收音、有約 0.1 秒空檔）；輸入面板的靜音＝還在收，只是不送辨識、不錄進音檔（立刻、沒有空檔）。面板標題的滑鼠停留說明：「靜音：還在收音，只是不送辨識、不錄進音檔。要完全不用某個裝置，請在來源選單取消勾選。」
-7. **測試用的啟動參數**：`-selfTestSourceSteps` 加兩種動作：`mute=<來源>`／`unmute=<來源>`、`gain=<來源>:<0–200>`（來源用 `system`、`builtin` 或 UID），走和面板同一個 AppModel 方法；每個動作之後印 `selfTest: step … → gains=… muted=…`。自我檢查結束時印每個來源最後的音量峰值。
+7. **測試用的啟動參數**：`-selfTestSourceSteps` 加動作：`mute=<來源>`／`unmute=<來源>`、`gain=<來源>:<0–200>`、`reset=<來源>`（和雙擊滑桿同一個方法）、`collapse`／`expand`（來源用 `system`、`builtin`、`file` 或 UID）。這些動作**必須呼叫面板的控制項呼叫的同一個 AppModel 方法**。每個動作之後印 `selfTest: step … → rows=[<來源鍵>:<名稱>:<大小%>:<靜音>:<最近音量>] collapsed=<是否> banner=<橫幅>`，其中 rows 讀的是**面板顯示用的同一份資料**（不是另外算）。自我檢查結束時印每個來源最後的音量峰值，以及 `sourceGains`、`inputPanelCollapsed` 的值；用同一個 suite 重開時開始前印出還原的值。
+   - 面板的滑桿與靜音按鈕本身有沒有接到那個方法，看 diff 與 BR 操作（D10）確認。
 8. 文件：DESIGN.md 4.3 節（輸入面板）、5.4 節（混音的控制值）、5.9 節（`mix` 紀錄）；第 11 節新增 `F4`（靜音在混音裡做、不記靜音的理由；不選的做法：靜音＝取消勾選（有空檔、要重新開始收音）、記住靜音（下一場可能收不到聲音））。
 
 ## Scope
 
-- May change：`ThunderAudio/CaptureMixer.swift`、`AudioCapture.swift`（把控制值接到 mixer）、`ThunderSession/LiveRecording.swift`、`RecordingSession.swift`（`mix` 紀錄）、`ThunderCore` 的日誌型別與即時逐字稿（加 `mix`）、`ThunderUI/`（新檔：面板的狀態與文字的純函式）、`App/Sources/ThunderFlow/`（LiveView、新的 AppKit 面板檔、AppModel 的混音部分、AppSettings 的 `sourceGains`、ThunderFlowApp 的自我檢查）、對應的 `Tests/`、DESIGN.md、TESTS.md。
+- May change：`ThunderAudio/CaptureMixer.swift`、`FilePlayer.swift`（音檔來源的控制值）、`AudioCapture.swift`（把控制值接到 mixer 與 FilePlayer）、`ThunderSession/LiveRecording.swift`、`RecordingSession.swift`（`mix` 紀錄）、`ThunderCore` 的日誌型別與即時逐字稿（加 `mix`）、`ThunderUI/`（新檔：面板的狀態與文字的純函式）、`App/Sources/ThunderFlow/`（LiveView、新的 AppKit 面板檔、AppModel 的混音部分、AppSettings 的 `sourceGains`、ThunderFlowApp 的自我檢查）、對應的 `Tests/`、DESIGN.md、TESTS.md。
 - Must not touch：來源選單與 F3 的行為、`ThunderEngines/`、W1a／W1b 的功能、`iOS/` 的行為（iPhone 版要能編譯；iPhone 不顯示面板）、其他預設值。
 
 ## Tests
 
-- Matrix rows：`docs/test-matrix.md` 的 D1–D9。
+- Matrix rows：`docs/test-matrix.md` 的 D1–D10。
 - 測試先行：先提交會失敗的測試（`test:`），再實作（`feat:`）。
 - 跑測試：`/private/tmp/claude-501/-Users-br--t3-scratch-2026-11-25-https-github-com-ruan330-thunderflow-ec8f906d/b80a7cf9-7576-4950-90ca-880462debe32/scratchpad/swift-clt test --package-path Packages/ThunderKit [--filter X]`；打包 `PATH=/Library/Developer/CommandLineTools/usr/bin:$PATH make app`；`make phone`。
 - 起點就失敗的 2 個 CAF 測試、機器忙時的逾時：分開列。
-- Live smoke required：yes。D8 builder 用音檔來源跑（不需要 Key 的部分）；需要 Key 的整場由 host 跑。隱藏的實例一律加 `-selfTestDefaultsSuite` 與暫存路徑；重新打包後要錄系統音訊時會跳授權視窗，回 host。
+- Live smoke required：yes。自我檢查開始錄音一定要 Key，所以 **D8、D9 由 host 跑**；builder 交付時附上要跑的指令。builder 不讀鑰匙圈。
 
 ## Design gate
 
 - [x] host 自查 prd-check
-- [ ] Codex（`review` profile）run 1
+- [x] Codex（gpt-6.1-sol high）run 1：REVISE，4 個 P1（音檔來源不經過 mixer、builder 沒有 Key 跑不了 App 的整場、App 入口的流程沒被驗到（暫停中調整、雙擊、收起、重開、全部靜音時的提醒）、`-reportPerf` 不量 CPU）、4 個 P2（控制值的身分、初始值的順序、收起狀態的鍵、音量條的衰減）。全部改進第 1、2、3、7 點、Tests 與 D1、D5、D7–D10
+- [ ] run 2（verify）
 
 ## Done when
 
-- [ ] D1–D7、D9 本機通過；`make test` 除了起點就失敗的以外全綠；`make phone` 能編譯；錄音中 CPU 的比較數字
+- [ ] D1–D7 本機通過；`make test` 除了起點就失敗的以外全綠；`make phone` 能編譯；D8、D9 的指令交給 host
 - [ ] `Scripts/check-no-dependencies.sh`、`Scripts/list-tests.py --check` 通過；gitleaks 乾淨
 - [ ] 盲審 VERDICT: MERGE（上限 3 次）
 - [ ] 本機分支提交完成、回報 head SHA；**不 push**
