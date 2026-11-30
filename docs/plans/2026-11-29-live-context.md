@@ -17,8 +17,8 @@
 | 波 | 內容 | 狀態 |
 |---|---|---|
 | S0 | fork 分支 `br/live-context`＝上游 4b8cb4e | 完成（2026-11-29） |
-| W1a | 場次短碼、給 agent 的固定入口（by-id、current）、`live-status.json`、「複製給 agent 的提示」 | brief：`docs/briefs/w1a-agent-entry.md` |
-| W1b | 翻譯實驗開關：定稿與暫定譯文分開的處理等級、`thunderbench` 的對應參數與請求數統計 | brief：`docs/briefs/w1b-translation-tiers.md` |
+| W1a | 場次短碼、給 agent 的固定入口（by-id、current）、`live-status.json`、「複製給 agent 的提示」 | `task/w1a-agent-entry` 0d238f7：盲審 3 輪（CHANGES→CHANGES→MERGE），A1–A11 通過；待 BR 決定合併與推送 |
+| W1b | 翻譯實驗開關：定稿與暫定譯文分開的處理等級、`thunderbench` 的對應參數與請求數統計 | `task/w1b-translation-tiers` 2ff5e7d：盲審 1 輪 MERGE，B1–B7 通過；待 BR 決定合併與推送 |
 | 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
 
 W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
@@ -29,6 +29,10 @@ W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各
 - 真實語料（講座＋AMI ES2004a／EN2002a，各 10 分鐘）：priority 讓白字中位數 0.94–1.10 → 0.77–0.81 秒、P95 1.93–2.43 → 1.57–1.65 秒。見 `Benchmarks/results/f1-tier-baseline-report.md`。
 
 ## 未決（要 BR 決定）
+
+- W1a、W1b 合進 `br/live-context` 並推到 CHLIN0（合併時 DESIGN.md 第 11 節 F1／F2 兩列並存、重新產生 TESTS.md；試合併已驗證）。
+- 加速翻譯的預設值：實測建議 fork 預設「只加速定稿」（`Benchmarks/results/f1-tier-baseline-report.md`）。
+- 這台 Mac 跑測試要用 CLT 工具鏈加 `-F`／rpath（`make test` 直接跑會編不過 Swift Testing 的 macro），之後的 brief 要寫進去。
 
 - Library 預設位置：上游 D37 是 iCloud；報告建議 fork 預設本機。本波不動。
 - 要不要把場次 ID／複製提示整理成 PR 給上游：等 W1a 用過之後再決定。

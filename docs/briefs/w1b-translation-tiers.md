@@ -83,3 +83,9 @@
 
 - `TranslationPlanner.swift` 第 25–60 行（Configuration）、760–810 行（三種請求）；`OpenAITextModel.swift` 第 46 行；HANDOVER.md P11。
 - 計畫：`docs/plans/2026-11-29-live-context.md`。
+
+## 審查紀錄（host）
+
+- Builder：Claude Opus 5.5 medium（T3 child），head 2ff5e7d。
+- 盲審 Codex gpt-6.1-sol high：round 1 MERGE，沒有 finding。審查者的突變被安全層擋下；host 在另一個副本做了 B2（拿掉 scope 判斷）與 B5（舊鍵優先）的突變，相關測試都變紅。
+- B6：builder 與審查者都跑過 dry-run（7 組合法、16 組不合法）。B7（host）：三段 10 分鐘語料，只定稿時暫定請求 priority=0、定稿類全部 priority；新的 events.jsonl 欄位和基準相同、`provisional-sim.py real` 讀得進來；App `-translationSpeed finals` 自我檢查印出 tier=priority scope=finalsOnly。實驗結果見 `Benchmarks/results/f1-tier-baseline-report.md`。

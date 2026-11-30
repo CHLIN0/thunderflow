@@ -125,3 +125,10 @@
 
 - DESIGN.md 4.3、4.6、5.9、D34；`ThunderUI/AgentPaths.swift`、`ThunderCore/LiveTranscript.swift`、`ThunderSession/RecordingSession.swift`、`SessionFinalizer.swift`。
 - 計畫：`docs/plans/2026-11-29-live-context.md`。
+
+## 審查紀錄（host）
+
+- Builder：Claude Opus 5.5 medium（T3 child），head 0d238f7。
+- 盲審 Codex gpt-6.1-sol high：round 1 CHANGES（R1-1 refresh 用舊快照讓入口倒退、R1-2 開始／停止無順序讓 current 復活，皆重現；R1-3 複製寫回舊狀態、R1-4 停止等待 agent I/O、CI 的 TESTS.md 未更新 → fixed_in_pr）；round 2 CHANGES（R1 全數 fixed；R2-1 新的序列佇列讓慢掃描卡住結束處理 → 回歸；R2-2 停止交接未早於第一筆結束處理寫入 → fixed_in_pr）；round 3 MERGE（全部 fixed，無新 P0/P1）。
+- A9 live smoke（host）：0d238f7 上合成音檔整場通過，by-id 由工作目錄跟到 Library、current 移除、state=finished、剪貼簿是完整提示。
+- 偏離 brief 而接受的：hub 預設是「工作目錄的上一層 /Agent」（一般使用就是 brief 的位置，測試實例不碰使用者的 hub）；停止時先把交接排進順序點、不等待，再停止收音。
