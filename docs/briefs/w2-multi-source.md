@@ -116,3 +116,11 @@
 - `AudioCapture.swift` 第 185–206 行（組成）、290–330 行（系統音訊）、350–380 行（IOProc）；`CaptureMixer.swift`；`CaptureWatch.swift`；`AppModel.swift` 的 `sourceChanged(to:)`、`devicesChanged`、`captureSource(for:)`；`LiveView.swift` 的 `SourcePicker`。
 - 報告網站「麥克風與回音」頁的建議順序（先分開收、依輸出裝置判斷；AirPods 時用 Mac 內建的麥克風）。
 - 計畫：`docs/plans/2026-11-29-live-context.md`。
+
+## 審查與驗收紀錄（host）
+
+- Builder：Claude Opus 5.5 medium（T3 child）。組成實驗 (a)(b)(c) 都通過（ratio 0.999–1.001、不連續 0），選 (b) 只有擷取點。內建喇叭沒有輸入串流，(c) 在這台 Mac 上沒有真的關掉任何東西。
+- 盲審 Codex gpt-6.1-sol high round 1（a075a98）：MERGE，沒有 P0/P1；突變兩個（混音除以來源數、重新開始時丟掉縮小後的組合）都變紅。P2（開始失敗後重試撞到只能設定一次的檢查）`fixed_in_pr` c93e9f7。
+- Host 決定（builder 待決 3）：權限被拒時把 `sourceKeys` 與選單改回實際在用的來源，ca0e1b9；狀態列來源文字改成從尾巴截斷、至少 150 pt，ca0e1b9。builder 的 red-then-green：CaptureMixerReconfigureTests、MicrophonePermissionRevertTests。
+- Host 實機（head ca0e1b9 的 build）：C10 (3) mixed 一整場有字幕、`session.json` 來源「電腦聲音＋MacBook Pro Microphone、MacBook Pro Microphone」；C13 (1) 每一步照預期、日誌兩筆 sourceChanged（src 正確）、`sourceKeys` 存進 `-selfTestDefaultsSuite`，負責人自己的設定沒有 `sourceKeys`；(2) 重開還原；(3) 拒絕時來源維持系統音訊、日誌沒有 sourceChanged、`sourceKeys`＝["system"]；直接用 mixed 開始時不開始並顯示橫幅。單一系統音訊（組成 (b)）一整場有字幕。狀態列截圖看得到「電腦聲音＋MacBook Pro…」。
+- 待 BR：C11（AirPods）。follow-up（P3，owner host）：狀態列擠的時候「翻譯即時」縮成「翻…」；每個來源各自的收不到聲音提醒。
