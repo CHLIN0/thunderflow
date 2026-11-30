@@ -27,10 +27,10 @@ Input domain：tier nil／priority；scope 全部／只定稿；hedge 0.5–10 �
 
 | 列 | 驗收 | 入口 | 層級 | 誰跑 | 弄壞時會紅？ | 資料 | 測試位置 | CI | 備註 |
 |---|---|---|---|---|---|---|---|---|---|
-| B1 | scope＝全部時行為和現在完全相同（既有 `ServiceTierTests` 不改、照樣通過） | ThunderKit | unit | 盲審 | — | synthetic | `ServiceTierTests` | yes | |
-| B2 | scope＝只定稿：逐段定稿、整句、定稿的重試與備援帶 priority；逐段暫定與整句暫定是 nil | `TranslationPlanner` | unit | 盲審 | 暫定也帶 → 紅 | synthetic | | yes | 整句模式與暫定譯文的四種組合都要涵蓋 |
-| B3 | serviceTier 是 nil 時，任何 scope 下所有請求都是 nil | `TranslationPlanner` | unit | 盲審 | | synthetic | | yes | |
-| B4 | 請求統計：腳本化輸入造出備援、重試、取消各至少一次，統計的每個數字都對 | `TranslationPlanner`／引擎的公開讀法 | unit | 盲審 | 備援不計 → 紅 | synthetic | | yes | |
-| B5 | `TranslationSpeed`：只有舊鍵 true → all；只有舊鍵 false 或都沒有 → off；新鍵與舊鍵都有時用新鍵；三種選項對到正確的 (tier, scope) | ThunderKit | unit | 盲審 | 舊鍵沒轉或新鍵不優先 → 紅 | synthetic | | yes | |
-| B6 | `thunderbench live --dry-run` 搭配每個新參數，印出的「設定：」行反映那個參數；超出範圍、非數字、hedge ≥ give-up、未知 scope 時印「參數錯誤」並以非 0 結束；不需要 API Key | CLI | e2e（不連網） | host（盲審可跑） | 拔掉任何一個參數的接線 → 印出的值不變 → 紅 | — | 手動，指令附在 PR | no | |
+| B1 | scope＝全部時行為和現在完全相同（既有 `ServiceTierTests` 不改、照樣通過） | ThunderKit | unit | 盲審 | — | synthetic | `ServiceTierTests`（未改）；`ServiceTierScopeTests`「預設的範圍是全部」「範圍是全部：每一種請求都帶 priority」（8 種組合） | yes | |
+| B2 | scope＝只定稿：逐段定稿、整句、定稿的重試與備援帶 priority；逐段暫定與整句暫定是 nil | `TranslationPlanner` | unit | 盲審 | 暫定也帶 → 紅 | synthetic | `ServiceTierScopeTests`「只加速定稿：…」（8 種組合）、「簡體字的重試沿用定稿的處理等級」；`EngineStatisticsTests` | yes | 整句模式與暫定譯文的四種組合都要涵蓋 |
+| B3 | serviceTier 是 nil 時，任何 scope 下所有請求都是 nil | `TranslationPlanner` | unit | 盲審 | | synthetic | `ServiceTierScopeTests`「沒有指定處理等級：不論範圍，所有請求都不帶」（8 種組合 × 2 種範圍） | yes | |
+| B4 | 請求統計：腳本化輸入造出備援、重試、取消各至少一次，統計的每個數字都對 | `TranslationPlanner`／引擎的公開讀法 | unit | 盲審 | 備援不計 → 紅 | synthetic | `TranslationStatisticsTests`（在 `ServiceTierScopeTests.swift`）；引擎的讀法 `EngineStatisticsTests` | yes | |
+| B5 | `TranslationSpeed`：只有舊鍵 true → all；只有舊鍵 false 或都沒有 → off；新鍵與舊鍵都有時用新鍵；三種選項對到正確的 (tier, scope) | ThunderKit | unit | 盲審 | 舊鍵沒轉或新鍵不優先 → 紅 | synthetic | `TranslationSpeedTests` | yes | |
+| B6 | `thunderbench live --dry-run` 搭配每個新參數，印出的「設定：」行反映那個參數；超出範圍、非數字、hedge ≥ give-up、未知 scope 時印「參數錯誤」並以非 0 結束；不需要 API Key | CLI | e2e（不連網） | host（盲審可跑） | 拔掉任何一個參數的接線 → 印出的值不變 → 紅 | — | 手動，指令附在 PR（builder 跑過的 `thunderbench live --dry-run …` 指令與輸出在 W1b 的 builder 報告） | no | |
 | B7 | 對真的服務的實驗：三段 10 分鐘語料（講座、ES2004a、EN2002a）各跑一次 `--service-tier priority --tier-scope finals`。**驗收條件**：請求統計顯示逐段暫定與整句暫定的 priority 是 0、定稿類全部是 priority；新產生的 `events.jsonl` 能被 `provisional-sim.py real` 讀進來；隱藏的自我檢查以 `-translationSpeed finals` 開始時印出 tier=priority scope=finalsOnly。**實驗結果**（白字與第一個中文字的中位數／P95，和 `f1-tier-baseline-report.md` 的基準與「全部」比較）照實寫進報告交給 BR，不是通過條件：結果不好也是有效的結論，決定預設值的是 BR | CLI＋App（真的服務） | live smoke | host | 統計顯示暫定帶 priority → 紅 | 真的服務（約 US$0.6） | 手動 | no | 附 head SHA |

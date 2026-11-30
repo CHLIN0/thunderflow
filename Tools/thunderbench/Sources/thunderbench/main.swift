@@ -35,9 +35,12 @@ default:
               把音檔串流到純轉錄的連線（gpt-live-transcribe），錄下所有事件與時間（會產生 API 費用）。
               加 --no-audio（可搭配 --session-json）只送設定、不送音訊，用來試哪些設定會被接受（免費）。
           thunderbench live <音檔.wav> [--seconds N] [--keywords <一行一個的檔案>] [--title <標題>] [--no-provisional] [--sentences] [--sentence-provisional] [--provisional-words 3] [--provisional-interval 1] [--provisional-first-words 2] [--service-tier priority] [--delay low] [--quiet]
-                            [--sentences] [--events <事件.jsonl>]
+                            [--sentences] [--events <事件.jsonl>] [--tier-scope all|finals] [--hedge-after 3] [--give-up-after 8] [--dry-run]
               用正式的引擎（TranscribeTranslateEngine）以即時速度處理音檔，印出每個字幕事件與時間（會產生 API 費用）。
               --sentences 用整句模式（和 App 一樣）。--events 把每個事件（含英文的增量）寫成一行 JSON，給分析腳本用。
+              --tier-scope finals：--service-tier 只用在定稿（逐段定稿與整句，含重試與備援），暫定譯文用預設的等級。
+              --hedge-after（0.5–10 秒）、--give-up-after（2–30 秒，要比 --hedge-after 長）：備援與放棄的時間，沒給時用引擎的預設。
+              --dry-run：只印出「設定：」那一行就結束（不讀音檔、不需要 API Key、不連網）。結束時印出每一種翻譯請求的數量。
           thunderbench local <音檔.wav> [--events <事件.jsonl>] [--module speech|dictation] [--speed 1] [--fast] [--keywords <一行一個的檔案>] [--seconds N] [--locale en-US]
               用 macOS 內建的本機語音辨識（SpeechAnalyzer）以即時速度處理音檔，記下每個結果出現的時間（免費、不連網路）。
               --module speech 是 SpeechTranscriber（預設），dictation 是 DictationTranscriber（開標點）。

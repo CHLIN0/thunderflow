@@ -498,6 +498,7 @@ enum SelfTest {
             if let prefix { snapshot(to: prefix + "-idle.png") }
             await model.start()
             print("selfTest: started state=\(model.liveState) banner=\(model.banner ?? "-") \(model.captureDiagnostics)")
+            print("selfTest: translation tier=\(model.recordingTier.tier ?? "none") scope=\(model.recordingTier.scope.rawValue)")
             if let workshop, let id = model.recordingID {
                 model.downloadWorkshop(workshop, for: id)
                 print("selfTest: workshop download started")

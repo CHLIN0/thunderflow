@@ -42,8 +42,10 @@ final class AppModel {
     var level: Float = 0
     /// 這一場開始時有沒有開暫定譯文：預估費用照它算（錄音中切換設定只改變顯示，引擎的做法不變）。
     private(set) var recordingProvisional = false
-    /// 這一場開始時有沒有開加速翻譯（估算費用用）。
+    /// 這一場開始時有沒有開加速翻譯（估算費用用；只加速定稿也照加速算，上限估計）。
     private(set) var recordingFast = false
+    /// 這一場實際交給引擎的處理等級與範圍（自我檢查印出來核對）。
+    private(set) var recordingTier: (tier: String?, scope: TranslationPlanner.ServiceTierScope) = (nil, .all)
 
     /// 這一場到目前為止的預估費用（DESIGN.md 4.3 節）：引擎回報了計費秒數就照它算，還沒回報時照錄下的長度
     /// （規則在 ThunderUI，有測試）。
@@ -481,9 +483,10 @@ final class AppModel {
         // 整句的暫定譯文（D33）：每一句 2 個字就送第一個，之後每多 3 個字、至少隔 1 秒
         configuration.translation.sentenceProvisional = true
         configuration.translation.sentenceProvisionalFirstWords = 2
-        // 加速翻譯（OpenAI 的 Fast mode）：預設關閉，翻譯的單價約 2 倍
-        recordingFast = settings.fastTranslation
-        configuration.translation.serviceTier = settings.fastTranslation ? "priority" : nil
+        // 加速翻譯（OpenAI 的 Fast mode）：預設關閉；全部時翻譯的單價約 2 倍，只加速定稿時暫定譯文不加速（F2）
+        recordingFast = settings.translationSpeed.isAccelerated
+        settings.translationSpeed.apply(to: &configuration.translation)
+        recordingTier = (configuration.translation.serviceTier, configuration.translation.serviceTierScope)
         configuration.translation.title = title
         configuration.translation.event = event
         configuration.translation.speaker = speaker
