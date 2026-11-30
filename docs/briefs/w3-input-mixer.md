@@ -75,3 +75,10 @@ BR 的原話（2026-11-30）：「我是覺得即時翻譯下面可以秀出當�
 - 刪除、跳過或放寬任何既有測試；改 CI 設定求綠。
 - 讀取鑰匙圈、把任何憑證寫進檔案或 log；改到負責人自己的設定。
 - push、merge、force-push。
+
+## 審查與驗收紀錄（host）
+
+- Builder：Claude Opus 5.5 medium（T3 child），最後 head 9963805。
+- 盲審 Codex gpt-6.2-astra high：round 1（5fe22be）CHANGES：2 個 P1（換來源途中面板的鍵和名稱兜錯、分組改單一來源後仍走分組的路且可能指向已釋放的控制值）、3 個 P2（全部靜音時已顯示的提醒不收、沒給樣本的來源音量不歸零、空的 RingBuffer 讓分組檢查白過）；突變：音檔 gain 改成 1 → 紅；分組大小不是 1 就不寫 → 沒紅（P2-3）；拿掉全部靜音的判斷 → 紅。round 2（a587d6a）：P1 兩個與 P2-1 FIXED、沒有新的 P0/P1，P2-2、P2-3 PARTIAL，VERDICT HOST。host 交 builder 修完（9963805），host 自己核對 red→green（`allGroupedInputsMissingClearLatestLevels` 修前紅、修後 40 個相關測試全綠）；`mix` 沒有 `at` 的舊格式容錯：declined（只存在沒釋出的 5fe22be）。
+- Host 決定：`mix` 紀錄加 `at`（音訊時間）；`SessionTestSupport.swift` 的編譯相容一行與 `Scripts/measure-recording.sh --panel` 核准。
+- Host 實機（真的服務）：D8 (1)(2) 在 5fe22be 與 9963805 各跑一次：每一步的 rows 照預期、暫停中改的值繼續後還在、reset 100%、靜音那段整體音量 0.0、日誌兩筆 `mix`（9963805 帶 at 6.04／11.28）、同一個 suite 重開還原 70% 與收起。D8 (3)（真的麥克風與系統音訊）：重新打包後 macOS 要重新允許麥克風與錄製系統音訊，負責人不在，實例停在授權視窗，**待 BR**。D9：見下方數字。
