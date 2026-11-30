@@ -19,12 +19,15 @@
 | S0 | fork 分支 `br/live-context`＝上游 4b8cb4e | 完成（2026-11-29） |
 | W1a | 場次短碼、給 agent 的固定入口（by-id、current）、`live-status.json`、「複製給 agent 的提示」 | `task/w1a-agent-entry` 0d238f7：盲審 3 輪（CHANGES→CHANGES→MERGE），A1–A11 通過；待 BR 決定合併與推送 |
 | W1b | 翻譯實驗開關：定稿與暫定譯文分開的處理等級、`thunderbench` 的對應參數與請求數統計 | `task/w1b-translation-tiers` 2ff5e7d：盲審 1 輪 MERGE，B1–B7 通過；待 BR 決定合併與推送 |
-| 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
+| 整合 | 本機分支 `int/wave1` 0ffec63＝`br/live-context` ece4525 ＋ W1a ＋ W1b（DESIGN.md 第 11 節 F1／F2 並存、TESTS.md 重新產生）：給 BR 實際操作、也是 W2 的起點。`br/live-context` 本身沒動 | 完成（2026-11-29）；ThunderKit 全部測試：起點就失敗的 2 個 CAF 測試以外，時間相關的逾時單獨重跑都過 |
+| W2 | 多來源收音：電腦聲音與每個麥克風分開列、標出種類、可以複選，混成一路送辨識；系統音訊不再打開輸出裝置（AirPods）的麥克風 | BR 2026-11-29 提出（戴藍牙耳機時用電腦麥克風收現場），brief `docs/briefs/w2-multi-source.md`、矩陣 C1–C12；design gate 中 |
+| 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音與回音處理 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
 
 W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
 
 ## 實測紀錄
 
+- 2026-11-29 BR 同意用電腦裡其他英文錄音測試（「你都拿去測吧」）。AWS AI League webinar 與 aws official session 13:39 那場是英文；12:12 那場是中文（本機 whisper 判斷），不適合英翻中，沒有用。
 - 2026-11-29 合成稿（約 90 秒 ×3）：所有翻譯請求開 priority，白字中位數 1.11–1.52 → 0.83–0.86 秒，P95 2.0–3.1 → 1.2–1.6 秒。短稿的 P95 雜訊大，之後用 10 分鐘的語料。
 - 真實語料（講座＋AMI ES2004a／EN2002a，各 10 分鐘）：priority 讓白字中位數 0.94–1.10 → 0.77–0.81 秒、P95 1.93–2.43 → 1.57–1.65 秒。見 `Benchmarks/results/f1-tier-baseline-report.md`。
 

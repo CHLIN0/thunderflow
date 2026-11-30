@@ -34,3 +34,22 @@ Input domain：tier nil／priority；scope 全部／只定稿；hedge 0.5–10 �
 | B5 | `TranslationSpeed`：只有舊鍵 true → all；只有舊鍵 false 或都沒有 → off；新鍵與舊鍵都有時用新鍵；三種選項對到正確的 (tier, scope) | ThunderKit | unit | 盲審 | 舊鍵沒轉或新鍵不優先 → 紅 | synthetic | | yes | |
 | B6 | `thunderbench live --dry-run` 搭配每個新參數，印出的「設定：」行反映那個參數；超出範圍、非數字、hedge ≥ give-up、未知 scope 時印「參數錯誤」並以非 0 結束；不需要 API Key | CLI | e2e（不連網） | host（盲審可跑） | 拔掉任何一個參數的接線 → 印出的值不變 → 紅 | — | 手動，指令附在 PR | no | |
 | B7 | 對真的服務的實驗：三段 10 分鐘語料（講座、ES2004a、EN2002a）各跑一次 `--service-tier priority --tier-scope finals`。**驗收條件**：請求統計顯示逐段暫定與整句暫定的 priority 是 0、定稿類全部是 priority；新產生的 `events.jsonl` 能被 `provisional-sim.py real` 讀進來；隱藏的自我檢查以 `-translationSpeed finals` 開始時印出 tier=priority scope=finalsOnly。**實驗結果**（白字與第一個中文字的中位數／P95，和 `f1-tier-baseline-report.md` 的基準與「全部」比較）照實寫進報告交給 BR，不是通過條件：結果不好也是有效的結論，決定預設值的是 BR | CLI＋App（真的服務） | live smoke | host | 統計顯示暫定帶 priority → 紅 | 真的服務（約 US$0.6） | 手動 | no | 附 head SHA |
+
+## W2 多來源收音（brief：`docs/briefs/w2-multi-source.md`）
+
+Input domain：一台 Mac；輸出是內建喇叭、耳機孔、藍牙耳機、USB、HDMI；輸入是內建、藍牙、USB、iPhone、虛擬裝置；錄音中接上或拔掉；同時選 1–4 個來源。
+
+| 列 | 驗收（入口看到的行為） | 入口 | 層級 | 誰跑 | 弄壞時會紅？ | 資料 | 測試位置 | CI | 備註 |
+|---|---|---|---|---|---|---|---|---|---|
+| C1 | 選單項目照 brief 第 4 點：電腦聲音、每個裝置一列（名稱＋種類：內建→電腦、藍牙／藍牙 LE→藍牙、USB→USB、接續互通相機→iPhone、其他不標）、跟著系統預設、音檔；藍牙那一列有 brief 的說明文字 | ThunderKit 公開 API（純函式） | unit | 盲審 | 藍牙標成電腦 → 紅 | synthetic 裝置清單 | | yes | |
+| C2 | 勾選規則：可以複選；「跟著系統預設」與其他互斥；取消最後一個不動作；標題一個時是名稱、兩個以上用「＋」連起來 | ThunderKit 公開 API | unit | 盲審 | 允許全部取消 → 紅 | synthetic | | yes | |
+| C3 | 設定：新鍵 `sourceKeys` 優先；沒有新鍵時舊鍵 `sourceKey` 讀成一個；只選一個時對應到原本的 `.systemAudio`／`.microphone`，兩個以上才是 `.mixed`；記住的裝置不在時用還在的，全部不在時用系統預設並說明 | ThunderKit 公開 API | unit | 盲審 | 單選也變成 `.mixed` → 紅 | synthetic | | yes | |
+| C4 | 混音：兩個來源、一個靜音時另一個的音量不變（不被平均掉一半）；兩個都有聲音時相加並限幅在 ±1；不屬於選到的來源的串流不混；只有一個來源時和現在的結果完全相同；從非主執行緒呼叫、不配置記憶體 | ThunderKit（`CaptureMixer`，合成的 AudioBufferList） | unit | 盲審 | 改回全部平均 → 紅 | synthetic | | yes | 既有 CaptureMixer 測試不改 |
+| C5 | `.mixed` 的 aggregate 組成（純函式）：選到的麥克風是子裝置、主裝置是第一個（內建優先）、其他子裝置與擷取點開 drift compensation、私有；沒選電腦聲音時沒有擷取點；系統音訊的組成照第 1 點實驗的選擇 | ThunderKit 公開 API | unit | 盲審 | 主裝置不是內建 → 紅 | synthetic UID | | yes | |
+| C6 | `CaptureWatch`：`.mixed` 裡任何一個麥克風不在 → deviceLost；含電腦聲音且預設輸出換了 → 依第 6 點與實驗結果；不含電腦聲音時輸出換了 → 不重建；單一來源的判斷和現在相同 | ThunderKit 公開 API | unit | 盲審 | 漏掉第二個麥克風 → 紅 | synthetic | | yes | 既有 CaptureWatch 測試不改 |
+| C7 | 裝置不見後重新開始用的組合：剩下還在的；一個都不剩且沒有電腦聲音 → 系統預設的輸入；拿掉的裝置接回來不自動加回 | ThunderKit 公開 API（純函式）＋`LiveRecording` 用假的收音來源 | unit | 盲審 | 接回來自動加回 → 紅 | synthetic | | yes | |
+| C8 | 回音提醒：電腦聲音＋麥克風且輸出是內建喇叭、HDMI、DisplayPort、AirPlay → 提醒；輸出是耳機孔、藍牙、USB → 不提醒；只有一個來源 → 不提醒；文字照 brief 第 7 點 | ThunderKit 公開 API | unit | 盲審 | 耳機也提醒 → 紅 | synthetic | | yes | |
+| C9 | 錄音中改勾選：日誌一筆 `sourceChanged`、`src` 與逐字稿的「〔音訊來源：電腦聲音＋…〕」、`session.json` 的來源列出用過的組合；新組合開始不了時改回原本的接著錄 | ThunderKit（`LiveRecording`，假的收音來源） | unit | 盲審 | 不記 sourceChanged → 紅 | synthetic | | yes | |
+| C10 | 實機（這台 Mac，內建喇叭與內建麥克風）：(1) 第 1 點的實驗兩種組成各自有播放／沒播放的 `ratio` 與 discontinuity；(2) `-diagnoseCapture` 用 `mixed:system,builtin`，有 App 播放時兩個來源各自的最大音量都 > 0、ratio 0.98–1.02；(3) 隱藏的自我檢查 `-selfTestSource mixed:system,builtin` 跑一整場，`session.json` 的來源是「電腦聲音＋MacBook Pro 麥克風」、有字幕；(4) 選單截圖看得到勾選與種類 | App（`-diagnoseCapture`、`-selfTestSource`） | live smoke＋e2e | builder 跑 (1)(2)(4)，host 跑全部 | — | 真的裝置；(3) 真的服務（約 US$0.03） | 手動，指令附在報告 | no | 附 head SHA |
+| C11 | BR 操作（戴 AirPods）：選「電腦聲音＋電腦麥克風」錄一段，耳機聽到的音質不變（`-diagnoseCapture` 印的輸出取樣率開始前後相同）、字幕有現場的話也有電腦播放的話；改選 AirPods 的麥克風也能錄；錄音中拿下 AirPods，接著用剩下的來源錄 | App（BR 用滑鼠操作） | manual | BR | — | 真的裝置與服務 | 使用教學的「試一次」 | no | host 記結果 |
+| C12 | 單一來源的回歸：只選「系統音訊」或只選一個麥克風時，既有的換來源、裝置不見、睡眠喚醒、收不到聲音提醒的測試全部照樣通過；`make phone` 能編譯 | ThunderKit＋`make phone` | unit＋build | 盲審 | — | synthetic | 既有測試 | yes | |
