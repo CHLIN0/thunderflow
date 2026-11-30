@@ -268,16 +268,25 @@ public final class LiveStatusReporter: Sendable {
         }
     }
 
-    /// 狀態變了（開始、暫停、繼續、換來源）：立刻寫一次最新的，回傳寫出去的內容。寫不進去時丟出錯誤。
+    /// 按了停止（`finish()`）之後是 true：之後再也不寫，結束處理寫的狀態不會被錄音中的內容蓋掉。
+    public var isFinished: Bool { state.withLock { $0.finishing } }
+
+    /// 狀態變了（開始、暫停、繼續、換來源）：立刻寫一次最新的，回傳寫出去的內容。
+    /// 寫不進去、或已經按了停止時丟出錯誤（後者什麼都不寫）。
     @discardableResult
     public func update(at instant: ContinuousClock.Instant = .now) throws -> LiveStatus {
-        try state.withLock { try write(at: instant, &$0) }
+        try state.withLock { state in
+            guard !state.finishing else { throw RecordingSessionError.alreadyFinished }
+            return try write(at: instant, &state)
+        }
     }
 
-    /// 按了停止：停止計時器，之後的狀態一律是 finishing，寫一次。
+    /// 按了停止：停止計時器，之後的狀態一律是 finishing，寫一次。只有第一次呼叫會寫。
+    /// 計時器的寫入和這裡拿同一把鎖，所以這一次之後不會再有任何寫入。
     public func finish(at instant: ContinuousClock.Instant = .now) {
         stop()
         state.withLock { state in
+            guard !state.finishing else { return }
             state.finishing = true
             do {
                 try write(at: instant, &state)

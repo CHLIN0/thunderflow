@@ -85,6 +85,8 @@ public struct AgentHub: Sendable {
         var previous: [UUID: URL] = [:]
         for (id, directory) in located {
             previous[id] = destination(of: entryURL(for: id))
+            // 掃描之後才被搬走的：不寫（搬走它的那一方會寫新的位置）
+            guard FileManager.default.fileExists(atPath: directory.path) else { continue }
             do {
                 try replaceLink(at: entryURL(for: id), pointingTo: directory)
             } catch {
@@ -98,7 +100,7 @@ public struct AgentHub: Sendable {
             return Self.same(alias, previous[id]) || Self.same(alias, located[id])
         }
         for id in owners + ordered.filter({ !owners.contains($0) }) {
-            guard let directory = located[id] else { continue }
+            guard let directory = located[id], FileManager.default.fileExists(atPath: directory.path) else { continue }
             linkAlias(id, to: directory, previous: previous[id], takeOver: readable)
         }
         guard readable else { return }
@@ -144,7 +146,9 @@ public struct AgentHub: Sendable {
     }
 
     /// 先在同一個資料夾建暫存的符號連結，再用 rename(2) 取代：讀的人只會看到舊的或新的連結。
+    /// 目標的資料夾不存在時丟出錯誤、什麼都不動：不寫指向不存在的位置的連結（例如重新整理掃描之後才被搬走的資料夾）。
     private func replaceLink(at link: URL, pointingTo directory: URL) throws {
+        guard FileManager.default.fileExists(atPath: directory.path) else { throw Self.posixError(ENOENT, path: directory.path) }
         if destination(of: link).map({ Self.same($0, directory) }) == true { return }
         let temporary = link.deletingLastPathComponent().appendingPathComponent(".\(link.lastPathComponent).\(UUID().uuidString).tmp")
         guard symlink(directory.path, temporary.path) == 0 else { throw Self.posixError(errno, path: temporary.path) }

@@ -544,7 +544,8 @@ final class AppModel {
     func stop(showingResult: Bool = true) async {
         guard let recording, isRecording else { return }
         liveState = .stopping
-        await agentRecordingStopping()
+        // 排進 agent 的順序點就返回，不擋停止收音（F1）
+        agentRecordingStopping()
         ticker?.cancel()
         ticker = nil
         PerfProbe.recordingStopped()

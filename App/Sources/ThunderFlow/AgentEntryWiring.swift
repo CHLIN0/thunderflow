@@ -18,7 +18,8 @@ enum AgentHubLocation {
 }
 
 /// 把 agent 入口接到 App 的時機點上。這裡只做組裝：連結與狀態檔的規則在 ThunderUI（`AgentEntry`，有測試）。
-/// 碰檔案的工作一律在背景做，不在主執行緒、也不在錄音路徑上；失敗只記 log，不影響錄音與結束處理。
+/// 碰檔案的工作一律交給 `AgentEntry` 的順序點（`wait: false`：主執行緒排進去就返回），照呼叫的順序在背景做，
+/// 不在主執行緒、也不在錄音路徑上；失敗只記 log，不影響錄音與結束處理。
 extension AppModel {
     var agentEntry: AgentEntry {
         AgentEntry(
@@ -31,8 +32,7 @@ extension AppModel {
 
     /// App 啟動時：移除 `current`、把異常結束的場次寫成 interrupted、重新整理連結；之後回到前景時再重新整理。
     func agentLaunched() {
-        let entry = agentEntry
-        Task.detached(priority: .utility) { entry.launched() }
+        agentEntry.launched(wait: false)
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -42,8 +42,7 @@ extension AppModel {
 
     /// 重新整理連結（回到前景）：使用者在 Finder 裡改名、在 Library 這一層搬動之後，連結跟上。
     func agentRefresh() {
-        let entry = agentEntry
-        Task.detached(priority: .utility) { entry.refresh() }
+        agentEntry.refresh(wait: false)
     }
 
     /// 開始錄音：建立入口與 `current`，開始寫 `live-status.json`（狀態變化時立刻寫，多了行時最多每 2 秒一次）。
@@ -54,36 +53,30 @@ extension AppModel {
                 source: recording.sources)
         }
         agentReporter = reporter
-        let entry = agentEntry
-        let id = recording.id
-        Task.detached(priority: .utility) { entry.recordingStarted(id: id, reporter: reporter) }
+        agentEntry.recordingStarted(id: recording.id, reporter: reporter, wait: false)
     }
 
     /// 暫停、繼續、換了來源：立刻寫一次最新的狀態。
     func agentStatusChanged() {
         guard let reporter = agentReporter else { return }
-        Task.detached(priority: .utility) { try? reporter.update() }
+        agentEntry.recordingChanged(reporter: reporter, wait: false)
     }
 
-    /// 按了停止：寫 finishing、移除 `current`。等它寫完再交給結束處理，後面每一步的狀態才不會被它蓋掉。
-    func agentRecordingStopping() async {
+    /// 按了停止：寫 finishing、移除 `current`。排進順序點就返回，不擋停止收音；結束處理的第一步是之後才交出去的，
+    /// 一定排在它後面，所以 finishing 不會蓋掉後面的狀態。
+    func agentRecordingStopping() {
         guard let reporter = agentReporter else { return }
         agentReporter = nil
-        let entry = agentEntry
-        await Task.detached(priority: .userInitiated) { entry.recordingStopping(reporter: reporter) }.value
+        agentEntry.recordingStopping(reporter: reporter, wait: false)
     }
 
     /// 教材下載完：`files.workshop` 跟著更新。錄音中的那一場照錄音當下的狀態寫；其他照 `session.json`。
     func agentWorkshopFinished(_ sessionID: UUID) {
         if sessionID == recordingID, let reporter = agentReporter {
-            Task.detached(priority: .utility) { try? reporter.update() }
+            agentEntry.recordingChanged(reporter: reporter, wait: false)
             return
         }
-        let entry = agentEntry
-        Task.detached(priority: .utility) {
-            guard let directory = Self.locate(sessionID, in: entry) else { return }
-            entry.sessionChanged(directory)
-        }
+        agentEntry.sessionChanged(id: sessionID, wait: false)
     }
 
     /// 即時翻譯頁的「複製給 agent」：錄音中（含暫停）的這一場。
@@ -98,14 +91,14 @@ extension AppModel {
     @discardableResult
     func copyForAgent(id: UUID, directory: SessionDirectory, reporter: LiveStatusReporter? = nil) async -> Bool {
         let entry = agentEntry
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<String, any Error> in
-            Result {
-                // 處理中的場次可能剛搬進 Library 或改了名字：用 id 找它現在的位置
-                let current = reporter == nil ? (Self.locate(id, in: entry) ?? directory) : directory
-                let status = try entry.prepareCopy(current, reporter: reporter)
-                return AgentPrompt.text(status: status, hub: entry.hub)
-            }
-        }.value
+        let result: Result<String, any Error>
+        do {
+            // 處理中的場次可能剛搬進 Library 或改了名字：資料夾不在時，順序點上用 id 找它現在的位置
+            let status = try await entry.prepareCopy(directory, id: id, reporter: reporter)
+            result = .success(AgentPrompt.text(status: status, hub: entry.hub))
+        } catch {
+            result = .failure(error)
+        }
         switch result {
         case .success(let text):
             NSPasteboard.general.clearContents()
@@ -124,12 +117,6 @@ extension AppModel {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(code, forType: .string)
         notify(.copied, "已複製短碼 \(code)")
-    }
-
-    /// 這一場現在的資料夾：工作目錄與 Library 底下一層，用 id 找（錄音中的場次不在過去錄音的清單裡）。
-    nonisolated static func locate(_ id: UUID, in entry: AgentEntry) -> SessionDirectory? {
-        let items = SessionLibrary.list(root: entry.libraryRoot) + SessionLibrary.list(root: entry.workingRoot)
-        return items.first { $0.id == id }?.directory
     }
 }
 
