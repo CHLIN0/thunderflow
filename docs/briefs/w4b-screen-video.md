@@ -79,3 +79,8 @@ BR 的原話（2026-11-30）：「另外還有把螢幕畫面擷取也做進來�
 - ThunderFlow 自己把圖或影片送到任何服務（Library 的同步是系統的行為，照第 10 點說明）；把真實的螢幕畫面放進 repo 或報告。
 - 刪除、跳過或放寬任何既有測試；改 CI 設定求綠。
 - 讀取鑰匙圈；改到負責人自己的設定；push、merge、force-push。
+
+## 進度紀錄（host）
+
+- 2026-11-30 builder Codex gpt-6.2-sol high：head 893e1b7（e5065d6 brief、1aa367d agent 驗收、893e1b7 錄影合成驗收與介面）。V0 通過：直接把合成移動畫格送進 AVAssetWriter（螢幕錄製權限沒給，改用不擷取螢幕的編碼實驗），1920×1080、10 fps、各 30 秒：1 Mbps → 實測 1.006 Mbps、4 Mbps → 4.032 Mbps（4.01 倍），選 HEVC。
+- 卡住：在 /tmp 副本修自己新測試（Swift Testing `#require` 展開）時，混合指令被 decision-safety 擋下（1d5f4c7ed1e32be8840ef175，0.84，「覆寫未提交變更」；目的地是驗證副本，可能誤判）。修改寫成 `scratchpad/w4b-test-compile-review.patch`（3 個本波新檔），在 893e1b7 上 `git apply --check` 乾淨，待 BR。實作、DESIGN.md、全套測試、打包都還沒做。

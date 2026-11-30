@@ -23,7 +23,7 @@
 | W2 | 多來源收音：電腦聲音與每個麥克風分開列、標出種類、可以複選，混成一路送辨識；系統音訊不再打開輸出裝置（AirPods）的麥克風 | BR 2026-11-29 提出（戴藍牙耳機時用電腦麥克風收現場），brief `docs/briefs/w2-multi-source.md`、矩陣 C1–C12；design gate 中 |
 | W3 | 輸入面板：字幕下面每個來源一列（音量條、大小 0–200%、靜音），立刻生效、不重新開始收音；靜音記進日誌 | BR 2026-11-30 提出；brief `docs/briefs/w3-input-mixer.md`、矩陣 D1–D9；design gate 兩輪＋host 補完；BR 2026-11-30 說「開始」，builder Claude Opus 5.5 medium（`task/w3-input-mixer`，base ca0e1b9）；盲審 Codex gpt-6.2-astra 兩輪＋host 核對，head 9963805；D8 (1)(2) 通過，D8 (3) 等 BR 允許麥克風／系統音訊，D9 量測中 |
 | W4a | 畫面紀錄：換頁才存圖、右邊的畫面面板、預設檔＋自訂 fps／解析度／品質、負擔顯示、自動降級；agent 讀得到 `frames/` | BR 2026-11-30 提出；brief `docs/briefs/w4-screen-record.md`、矩陣 E1–E12；design gate 兩輪＋host 補完；BR 2026-11-30 說「開始」並要求加快、多用 GPT：builder Codex gpt-6.2-sol high（`task/w4a-screen-stills`，base ca0e1b9），和 W3 同時做：先做不碰版面的部分，W3 完成後 rebase 再接面板；head 1b7a6f6（base W3 9963805）。**卡住**：decision-safety 擋下 builder 對 5 個既有檔的修改（事件 065650ccdabd882f10bf10fc，理由「可能覆蓋未提交變更」，事後確認 5 檔是乾淨的，可能是誤判）；照規則由 BR 決定，修改整理成 review patch（scratchpad `w4a-blocked-065650cc.patch`），沒套用前整包編不過。盲審 Claude Opus 5.5 在 /tmp 的副本套 patch 審：round 1 CHANGES（每場只存得下第一張、測試與 App 編譯不過），修正 head da200c4，round 2 進行中；E10 要螢幕錄製權限（被拒、沒重試），待 BR |
-| W4b | 畫面紀錄的錄影模式：HEVC／H.264、fps、解析度、碼率 | brief `docs/briefs/w4b-screen-video.md`、矩陣 V0–V10；design gate 兩輪＋host 補完；2026-11-30 開工（builder Codex gpt-6.2-sol high，`task/w4b-screen-video`，base W4a da200c4）：五個被擋的檔一律不動，W4b 需要的改動寫成第二份 patch（`w4b-five-files.patch`，疊在 W4a 的 patch 上），在 /tmp 的副本套兩份 patch 編譯測試；螢幕錄製權限沒給時，V0 改用不擷取螢幕、直接把合成畫面餵給 AVAssetWriter 的編碼實驗（V0 量的就是編碼器） |
+| W4b | 畫面紀錄的錄影模式：HEVC／H.264、fps、解析度、碼率 | brief `docs/briefs/w4b-screen-video.md`、矩陣 V0–V10；design gate 兩輪＋host 補完；2026-11-30 開工（builder Codex gpt-6.2-sol high，`task/w4b-screen-video`，base W4a da200c4；head 893e1b7：V0 通過、HEVC 1 Mbps 實測 1.006、4 Mbps 實測 4.032；測試已提交、實作未做）。**又被擋**：builder 修自己新測試的混合指令被 decision-safety 擋下（1d5f4c7ed1e32be8840ef175，0.84，「覆寫未提交變更」），修改寫成 `scratchpad/w4b-test-compile-review.patch` 待 BR：五個被擋的檔一律不動，W4b 需要的改動寫成第二份 patch（`w4b-five-files.patch`，疊在 W4a 的 patch 上），在 /tmp 的副本套兩份 patch 編譯測試；螢幕錄製權限沒給時，V0 改用不擷取螢幕、直接把合成畫面餵給 AVAssetWriter 的編碼實驗（V0 量的就是編碼器） |
 | 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音與回音處理 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
 
 W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
@@ -42,3 +42,9 @@ W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各
 
 - Library 預設位置：上游 D37 是 iCloud；報告建議 fork 預設本機。本波不動。
 - 要不要把場次 ID／複製提示整理成 PR 給上游：等 W1a 用過之後再決定。
+
+## 操作上的教訓（2026-11-30）
+
+- Codex builder 用「一個 shell 指令裡用 python 改檔＋git 提交」的寫法，兩次被 decision-safety 判成「可能覆蓋未提交變更」擋下；被擋的動作只能由 BR 執行或核准，整波就停住。之後的 brief 要寫：改檔一律用 apply_patch（或編輯工具），一次一個檔；git 指令單獨執行；不要在同一個指令裡改檔又提交。
+- `Scripts/measure-recording.sh` 會重新打包所在 worktree 的 App：不要在負責人正在用的那一份 worktree 裡跑（會換掉負責人開著的 App，可能要重新允許權限）。
+- 每次重新打包，macOS 都會重新問麥克風、錄製系統音訊、螢幕錄製的權限：需要真裝置的實測集中在最後一個 build，等負責人在場。
