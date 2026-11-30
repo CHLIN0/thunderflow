@@ -59,7 +59,7 @@
 ## Design gate
 
 - [x] host 自查 prd-check（補上與 W1a 共用的檔案）
-- [ ] Codex（gpt-6.1-sol high）run 1：REVISE，2 個 P1（B5 測不出參數沒接上、B6 沒有判定標準）與 5 個 P2/P3（統計的來源、預估費用、設定的端到端驗收、helper 放哪裡、數值檢查）；全部改進設計第 2–4 點與 B1–B7。run 2：待跑
+- [x] Codex（gpt-6.1-sol high）run 1：REVISE，2 個 P1（B5 測不出參數沒接上、B6 沒有判定標準）與 5 個 P2/P3（統計的來源、預估費用、設定的端到端驗收、helper 放哪裡、數值檢查）；全部改進設計第 2–4 點與 B1–B7。run 2（verify）：8 項全部 FIXED，沒有新的 P1，VERDICT: READY（2026-11-29）
 
 ## Open questions / builder discretion
 

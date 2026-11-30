@@ -99,7 +99,7 @@
 ## Design gate
 
 - [x] host 自查 prd-check（補上與 W1b 共用的檔案）
-- [ ] Codex（gpt-6.1-sol high）run 1：REVISE，6 個 P1（短碼衝突、結束處理中讀不到逐字稿、既有場次沒有狀態檔、異常結束、Finder 搬移範圍、提示的起始行）與 4 個 P2/P3；全部改進第 1–5 點與 A1–A11，見 commit 訊息。run 2：待跑
+- [x] Codex（gpt-6.1-sol high）run 1：REVISE，6 個 P1（短碼衝突、結束處理中讀不到逐字稿、既有場次沒有狀態檔、異常結束、Finder 搬移範圍、提示的起始行）與 4 個 P2/P3；全部改進第 1–5 點與 A1–A11，見 commit 訊息。run 2（verify）：8 項全部 FIXED，沒有新的 P1，VERDICT: READY（2026-11-29）
 
 ## Open questions / builder discretion
 
