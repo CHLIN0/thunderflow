@@ -97,16 +97,18 @@ Input domain：macOS 26+；一個視窗或螢幕；靜止或一直在變的畫�
 
 ## W4b 畫面紀錄：錄影（brief：`docs/briefs/w4b-screen-video.md`）
 
-Input domain：macOS 26+；fps 1–30、長邊 720–原尺寸、碼率 0.5–8 Mbps；錄影中改設定；暫停與繼續；電源、低耗電、溫度；磁碟空間少；當機。
+Input domain：macOS 26+；fps 1–30、長邊 720–原尺寸、碼率 0.5–8 Mbps；錄影中改設定或換目標；暫停與繼續；電源、低耗電、溫度；磁碟少或查不到；當機；寫入失敗。
 
 | 列 | 驗收（入口看到的行為） | 入口 | 層級 | 誰跑 | 弄壞時會紅？ | 資料 | 測試位置 | CI | 備註 |
 |---|---|---|---|---|---|---|---|---|---|
-| V1 | 錄影設定對應到 AVAssetWriter 的設定（HEVC、平均碼率、fps、關鍵格間隔 2 秒）與串流設定（1/fps、長邊）；超出範圍時夾在範圍內；「約每小時 x GB」的算法 | ThunderKit（純函式） | unit | 盲審 | 碼率單位錯（kbps／bps）→ 紅 | synthetic | | yes | |
-| V2 | 寫入：不 ready 時丟掉並計數、不等待；idle 的格子不寫；寫入在自己的佇列 | ThunderKit（假的 writer） | unit | 盲審 | ready 為 false 時等待 → 紅 | synthetic | | yes | |
-| V3 | 分檔：暫停 → 結束並提交、繼續 → 新檔；錄影中改設定 → 結束目前的、新設定開新檔；序號遞增；日誌每檔一筆 `video`（file、from、to、fps、w、h、bitrate、dropped） | ThunderKit（假的 writer） | unit | 盲審 | 暫停不分檔 → 紅 | synthetic | | yes | |
-| V4 | 提交與停止：影片寫在場次資料夾以外，完成才搬進 `screen/`；停止時 finishWriting 超過 3 秒 → 放棄、刪暫存、不記日誌、場次資料夾（搬走前後）沒有晚到的檔；當機後暫存的影片在啟動時刪掉 | ThunderKit（可控制卡住的假 writer） | unit | 盲審 | 逾時後還搬進來 → 紅 | synthetic | | yes | |
-| V5 | 降級與磁碟：用電池 錄影→標準（不錄影）、低耗電 → 省電、serious／critical 暫停；剩餘空間少於 30 分鐘的大小或 2 GB → 停止錄影、存圖照常、橫幅文字照 brief | ThunderKit（純函式） | unit | 盲審 | 用電池還錄影 → 紅 | synthetic | | yes | |
-| V6 | `live-status.json` 的 `files.screenVideo`（一律存在）、agent 提示多的那一句逐字照 brief（獨立 `test:` 提交） | ThunderKit | unit | 盲審 | 改一個字 → 紅 | synthetic | | yes | |
-| V7 | 面板文字：錄影中的狀態行（fps、碼率、時間、大小、略過）；設定的範圍與「約每小時」 | ThunderKit | unit | 盲審 | — | synthetic | | yes | |
-| V8 | 實機（`-selfTestScreen ownWindow -selfTestScreenPreset video`，接電源）：10 fps／2 Mbps 錄 60 秒，影片能用 AVFoundation 讀出、長度 60±2 秒、實際平均碼率在設定的 50%–120%（合成畫面簡單時可能偏低，記下來）；1 fps／0.5 Mbps 與 30 fps／8 Mbps 各一次；暫停 10 秒再繼續 → 兩個檔、日誌兩筆 video；印出 cpu.app 與 cpu.screen | App | live smoke | builder 跑、host 複核 | 檔讀不出來或長度不對 → 紅 | 合成畫面 | 手動 | no | 附數字與 head SHA |
-| V9 | 負擔（host，接電源）：每 3 秒換一張的合成投影片 2 分鐘，錄影 10 fps／2 Mbps 比「標準」多的 App CPU 不超過 8 個百分點；記容量 | App | perf | host | 超過門檻 → 紅 | 合成畫面 | 手動 | no | 結果寫進報告 |
+| V0 | 碼率控制的實驗（brief 第 0 點）：一直在動的合成畫面、10 fps、1920、各 30 秒：4 Mbps 的實際平均碼率 ≥ 1 Mbps 的 2.5 倍，兩者都在設定值的 50%–130%；記下選的編碼 | App（自我檢查） | live smoke | builder | 碼率設定沒生效 → 紅 | 合成畫面 | 手動 | no | 第一個提交之前 |
+| V1 | 設定對應：編碼（第 0 點選的）、碼率放在正確的鍵、關鍵格 2 秒、`minimumFrameInterval`＝1/fps；尺寸：保持比例、偶數、不放大（含目標比 720 小）；超出範圍夾在範圍內；「約每小時 x GB」 | ThunderKit（純函式） | unit | 盲審 | 尺寸變奇數或放大 → 紅 | synthetic | | yes | |
+| V2 | 寫入節流：佇列等待超過 2 格或不 ready → 丟掉並計數、不等待；一張格子都沒有的一段不建檔不記日誌 | ThunderKit（假的 writer） | unit | 盲審 | 不 ready 時等待 → 紅 | synthetic | | yes | |
+| V3 | 分段規則：暫停、過熱、使用者停止、換目標、改設定、降級、磁碟、失敗、停止錄音都關掉這一段；條件恢復時用最新設定開新的一段、序號遞增；被擋住的期間 append 0 次；前一段收尾中可以開新的一段；換目標後新的一段沒有舊目標的格子（代號不符的丟掉）；換目標取消或失敗時照常寫原本那一段；每段的 `from`、`to`、設定值寫進日誌（暫停前後各一段，數字正確） | ThunderKit（假的擷取、writer、時鐘） | unit | 盲審 | 換目標不分段 → 紅；舊目標的格子進新段 → 紅 | synthetic | | yes | |
+| V4 | 失敗與期限：開始、append、finish 失敗 → 放棄這一段、刪暫存、不記日誌、回到標準、橫幅文字照 brief；`status != .completed` 的完成不算成功；停止時期限到了 → 之後才完成的（成功或失敗）都不提交、取消與清理在背景、橫幅文字照 brief；writer 卡住時音訊沒有掉樣本 | ThunderKit（可控制卡住與失敗的假 writer） | unit | 盲審 | 逾時後還提交 → 紅 | synthetic | | yes | |
+| V5 | 暫存、提交與復原：暫存在工作目錄的 `.screen-staging/<實例>/`；提交是 rename、序號撞到就往後找、不覆蓋；已提交＝日誌＋檔案；寫到一半當掉、rename 後記日誌前當掉、搬進 Library 之後復原，三種都照規則；啟動時只清 PID 已經不在的暫存資料夾 | ThunderKit（暫存資料夾） | unit | 盲審 | 清掉別的實例的暫存 → 紅 | synthetic | | yes | |
+| V6 | 磁碟：開始前與每 30 秒（假時鐘、假容量）；剛好 2 GB 可以、少 1 byte 停止並提交、查不到也停止；回到標準、橫幅文字照 brief；不自動回到錄影 | ThunderKit（純函式＋假的容量） | unit | 盲審 | 30 秒的檢查沒接上 → 紅 | synthetic | | yes | |
+| V7 | 面板文字（固定輸入 → 逐字的輸出）：錄影中狀態行、收尾中、三種離開錄影的原因；設定的範圍與「約每小時」；畫面處理包含錄影 | ThunderKit | unit | 盲審 | 任一字串不同 → 紅 | synthetic | | yes | |
+| V8 | 實機（`-selfTestScreen ownWindow -selfTestScreenPreset video`，接電源）：(1) `scroll`、10 fps、2 Mbps、60 秒 → 一段、AVFoundation 讀得出、長度 60±2 秒、尺寸照設定；(2) `static` 60 秒 → 一段、長度 60±2 秒、最後一秒的畫面讀得出；(3) 長邊 720 與原尺寸各一次，解出來的尺寸照第 3 點；(4) `-selfTestScreenSteps "20:pause;30:resume"` → 兩段、日誌兩筆 video、from／to 和暫停對得上（誤差 0.5 秒內）；(5) `target=second` → 新的一段、內容只有第二個視窗；印出 bitrate.actual、cpu.app、cpu.screen、audio.discontinuities＝0 | App | live smoke | builder 跑、host 複核 | 長度或段數不對 → 紅 | 合成畫面 | 手動 | no | 附數字與 head SHA |
+| V9 | 負擔（host，接電源，看得到的視窗）：同一個 120 秒、每 3 秒換一張的合成投影片；「錄影」10 fps／2 Mbps 與「標準」各一次，同一段時間取樣 process CPU。**通過條件**：錄影比標準多的 App CPU 不超過 8 個百分點；錄影那次正好一段、讀得出、120±2 秒、沒有存圖；標準那次沒有影片、有存圖；兩次的 audio.discontinuities 都是 0；記容量 | App | perf | host | 超過門檻或沒錄到 → 紅 | 合成畫面 | 手動 | no | 結果寫進報告 |
+| V10 | agent：提交成功後即使逐字稿沒變，`files.screenVideo` 也從 null 變成 `"screen/"`；舊的 JSON 沒有這個鍵讀成 null；只有孤兒影片時仍是 null；搬進 Library 後路徑照常；agent 提示的那一行逐字照 brief 第 9 點（A2 整段比對，獨立 `test:` 提交） | ThunderKit＋App 的狀態更新佇列（假的） | unit | 盲審 | 只在逐字稿變了才更新 → 紅 | synthetic | | yes | |
