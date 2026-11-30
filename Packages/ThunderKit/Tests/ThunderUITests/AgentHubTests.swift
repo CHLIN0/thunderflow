@@ -167,10 +167,12 @@ struct AgentHubTests {
         try roots.hub.link(firstID, to: first.url)
         let second = try AgentFixture.session(in: roots.working, id: secondID, state: .recording)
 
-        try roots.hub.link(secondID, to: second.url)
+        let alias = roots.hub.aliasURL(for: secondID)
+        // 開始錄第二場的那一刻：不覆蓋
+        #expect(try roots.hub.link(secondID, to: second.url) == false)
+        #expect(roots.hub.target(alias) == first.url.standardPath)
         roots.entry.refresh()
 
-        let alias = roots.hub.aliasURL(for: secondID)
         #expect(roots.hub.target(alias) == first.url.standardPath)
         #expect(roots.hub.target(roots.hub.entryURL(for: secondID)) == second.url.standardPath)
         #expect(roots.hub.target(roots.hub.entryURL(for: firstID)) == first.url.standardPath)
