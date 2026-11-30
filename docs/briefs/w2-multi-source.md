@@ -27,7 +27,9 @@
 
 1. **先做實驗再定系統音訊的組成（第一個提交之前）**：用 `-diagnoseCapture`（現有）在這台 Mac 上比較三種 aggregate：(a) 現在的「輸出裝置為主裝置＋擷取點」；(b) **只有擷取點、沒有子裝置**（`kAudioAggregateDeviceSubDeviceListKey` 空、不設主裝置；擷取點 drift compensation 開）；(c) (a) 加上用 `kAudioDevicePropertyIOProcStreamUsage` 把輸出裝置自己的輸入串流標成不使用（設定後讀回來確認，設定或讀回失敗就當成 (c) 不可用）。量的條件：內建喇叭輸出、有 App 播放與沒有播放各 12 秒，`ratio` 都要在 0.98–1.02，且 `discontinuity` 是 0。
    - 優先順序 (b) → (c) → (a)：選第一個通過的。(b) 從結構上就不會打開輸出裝置的麥克風；(c) 只保證 callback 拿不到那些串流，**藍牙麥克風實際有沒有被打開是推論，要實機確認**；(a) 是現狀，已知問題不變。
-   - 實機確認方法（給 C11）：`-diagnoseCapture` 印出輸出裝置開始前後的取樣率，以及輸出裝置的輸入是不是在跑（`kAudioDevicePropertyDeviceIsRunningSomewhere` 的輸入端，讀得到的話）。戴 AirPods 時開始前後取樣率變了，就是被切到通話模式：host 把它記成 follow-up 並告訴 BR，這一波其他部分照常交付。
+   - 實機確認方法（給 C11）：`-diagnoseCapture` 印出輸出裝置開始前後的取樣率，以及輸出裝置是不是有任何程式在用（`kAudioDevicePropertyDeviceIsRunningSomewhere`：這是整個裝置的狀態，不代表麥克風那一端在跑，只當參考）。判斷有沒有被切到通話模式看取樣率：戴 AirPods 時開始前後取樣率變了，就是被切到了。
+   - **(b) 與 (c) 都不通過時停下來回 host**，不要直接用 (a) 往下做：這一波的目標之一（戴耳機時音質不變）在 (a) 做不到，要由 host 和 BR 決定。
+   - Mac 上 (b) 或 (c) 通過、但 C11 戴 AirPods 時取樣率仍然變了：這是合併前要 BR 決定的事（照樣合併並記 follow-up，或先撤下這部分），不自動當成 follow-up。
    - 三種結果、數字與選了哪一個寫進 DESIGN.md 5.4 節。builder 不必有 AirPods。
    - 出現 Core Audio 錯誤 268451843（還沒允許錄製系統音訊）時停下來回報 host，由 host 請 BR 按「允許」。
 2. **新的來源型別**：`CaptureSource` 加一個 case `.mixed(systemAudio: Bool, microphoneUIDs: [String])`，只在**選了兩個以上**時使用。只選一個時照舊對應到 `.systemAudio` 或 `.microphone(deviceUID:)`，程式路徑和現在完全相同（除了第 1 點的組成）。
@@ -62,6 +64,8 @@
    - `-selfTestSource` 與 `-diagnoseCapture` 接受 `mixed:system,builtin`（`builtin` 是第一個內建麥克風，也可以直接寫 UID）。`-diagnoseCapture` 多印：每個來源各自的最大音量、子裝置與串流的對照、開始前後輸出裝置的取樣率與它的輸入是不是在跑（第 1 點）、第 1 點用的是哪一種組成（`-diagnoseComposition a|b|c` 可以指定，給實驗用）。
    - `-selfTestSourceSteps "<秒>:<動作>;…"`：自我檢查錄音中依時間做動作，動作是 `pause`、`resume`、`sources=<同上的寫法>`。`sources=` 必須呼叫和選單**同一個** AppModel 方法（選單勾選走的那一個），不可以另寫一條路。每個動作之後印一行 `selfTest: step <動作> → source=<實際的來源字串> state=<狀態>`；結束時印出 `session.json` 的來源。
    - 自我檢查結束後也印出設定裡 `sourceKeys` 的值（確認選單的選擇有存起來）。
+   - `-selfTestDefaultsSuite <名稱>`：自我檢查讀寫設定時改用這個 UserDefaults suite，**不碰負責人自己的設定**（自我檢查的實例和負責人用的 App 是同一個 bundle id）。用同一個 suite、不給 `-selfTestSource` 再開一次時，開始錄音前印出 `selfTest: restored sourceKeys=<值> source=<對應的來源字串>`，確認重開之後選擇還在。
+   - `-simulateMicrophoneDenied YES`（只在自我檢查時有效）：App 問麥克風權限時當成被拒，走和真的被拒同一段程式，用來驗證開始與換組合時的處理。
 10. 文件：DESIGN.md 4.3 節（來源選單）、5.4 節（組成、混音、實驗結果）、5.9 節（來源字串、gap 的 `src`）、第 12 節風險表的那一列（修掉就更新）；第 11 節新增 `F3`（複選＋混成一路的理由；不選的做法：分軌各自辨識（費用加倍，留到之後）、每個來源各自一個 IOProc 再用軟體混（兩個時脈要自己對齊））。
 11. **使用教學（host 寫，不是 builder）**：host 在 builder 交付、C10 通過之後寫一份短的繁體中文教學，放在 fork 的 `docs/guide/quick-start.md`，同時放進報告網站給 BR 看。內容：打開哪一個 App、第一次的權限（麥克風、錄製系統音訊）、戴 AirPods 時建議的勾法（電腦聲音＋電腦麥克風）、錄音中改來源、「複製給 agent」、加速翻譯的三個選項、C11 要試的幾件事與看到什麼算正常。交給 BR 操作測試之前要完成。
 
@@ -84,7 +88,8 @@
 
 - [x] host 自查 prd-check
 - [x] Codex（gpt-6.1-sol high）run 1：REVISE，7 個 P1：混合來源的權限與收不到聲音的提醒沒寫；裝置不見後縮小的組合記不下來（`recordInterruption` 只有 sourceChanged 才記 src）；「跟著系統預設」名不符實；退路 (c) 沒有被實驗；串流對照的實機檢查分不出交換；矩陣缺從真正入口的操作；使用教學沒有交付物。3 個 P2：取樣率、來源數上限、回音提醒的文字。全部改進第 1、3、4、6、7、9、11 點與 C1、C2、C8、C10、C13–C17
-- [ ] run 2（verify）
+- [x] run 2（verify）：P1-1、2、3、5、7 與 3 個 P2 FIXED；P1-4、P1-6 PARTIAL（(b)(c) 都不通過時沒有回 host 的條件；重開後設定還在、App 層的權限拒絕沒有從入口驗）；沒有新的 P1；2 個 follow-up（C13 的來源數、DeviceIsRunningSomewhere 是整個裝置的狀態）。VERDICT REVISE。
+- [x] 上限 2 次已用完，host 依 run 2 的具體說明補上（第 1 點回 host 的條件與合併前要 BR 決定的情況、第 9 點 `-selfTestDefaultsSuite` 與 `-simulateMicrophoneDenied`、C13 (2)(3)、C13 的來源數、DeviceIsRunningSomewhere 的說明），不再跑第 3 次；這兩項在盲審 round 1 時由審查者一併核對
 
 ## Open questions / builder discretion
 
