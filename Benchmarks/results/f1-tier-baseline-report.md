@@ -35,3 +35,26 @@ B=Tools/thunderbench
 OPENAI_API_KEY=... $B/.build/release/thunderbench live Benchmarks/private/clips/<材料>.wav \
   --sentences --sentence-provisional --provisional-first-words 2 [--service-tier priority] --quiet --events <輸出>/events.jsonl
 ```
+
+## W1b：只加速定稿（2026-11-29，task/w1b-translation-tiers 2ff5e7d）
+
+同樣三段 10 分鐘語料，`--service-tier priority --tier-scope finals` 與 `--tier-scope all` 各跑一次（同一個新版 binary，有請求統計）。
+
+| 材料 | 白字中位數：基準／全部（兩次）／**只定稿** | 白字 P95：基準／全部／只定稿 | 第一個中文字中位數：基準／全部／只定稿 |
+|---|---|---|---|
+| 講座 | 1.10／0.81、0.85／**0.81** | 2.43／1.61、1.78／1.59 | 0.86／0.82、0.77／0.86 |
+| ES2004a | 0.94／0.77、0.82／**0.80** | 1.93／1.65、2.08／1.61 | 1.05／0.79、1.05／1.05 |
+| EN2002a | 1.05／0.78、0.79／**0.79** | 2.23／1.57、1.77／2.01 | 1.01／0.78、0.81／1.00 |
+
+請求數（10 分鐘，只定稿那一次）：
+
+| 材料 | 逐段定稿 | 整句 | 整句暫定 | 帶 priority 的比例 |
+|---|---|---|---|---|
+| 講座 | 168 | 100 | 374 | 42% |
+| ES2004a | 176 | 144 | 245 | 57% |
+| EN2002a | 260 | 171 | 398 | 52% |
+
+- 只加速定稿保住了白字的改善（中位數和「全部」一樣在 0.79–0.81 秒），灰字的第一個字回到基準。
+- 帶 priority 的請求只剩 42–57%，加速的額外翻譯費用約省一半（翻譯本身每小時只占 US$0.08–0.27，轉錄 US$1.02 仍然是大頭）。
+- 灰字第一個字：「全部」在會議上能快 0.2–0.25 秒，在講座上差別小；兩次「全部」之間就差到 0.26 秒（ES2004a），單次比較不足以下定論。
+- 驗收（B7）：只定稿時兩種暫定請求的 priority 都是 0、定稿類全部是 priority；新產生的 events.jsonl 欄位和基準完全相同，`provisional-sim.py real` 讀得進來（它的「每個字的延遲」在基準的事件檔上也是 nan，是腳本對這批資料的限制，不是格式變了）；App 以 `-translationSpeed finals` 自我檢查時印出 `tier=priority scope=finalsOnly`，設定頁選單顯示「只加速定稿」。
