@@ -1,6 +1,7 @@
 import Foundation
 import ThunderCore
 import ThunderSession
+import Synchronization
 import os
 
 /// 給 AI agent 的固定入口（agent hub，DESIGN.md 5.9 節，F1）：場次資料夾會搬移、改名，入口的路徑不變。
@@ -67,44 +68,83 @@ public struct AgentHub: Sendable {
     /// - 同一場兩邊都有（搬進 Library 的途中）時指向 Library 的那一份。
     /// - 兩個根目錄都列得出來時，才移除確認不見的連結：不在這次的清單裡、而且指向的資料夾不存在。
     ///   有一邊讀不到（不存在、iCloud 暫時不在、沒有權限）時這次只新增與修正，不移除、也不接手別人的別名。
+    /// - 掃描（`scan`）和寫入（`applySteps`）分開：掃描很慢時（Library 在 iCloud）不占住寫入的順序點，
+    ///   寫入時才看資料夾還在不在，掃描之後才被搬走的不寫。
     ///
     /// - Parameter afterScan: 掃描完、還沒寫任何連結時呼叫（測試用來安排交錯的時機）。
     public func refresh(working: URL, library: URL, afterScan: (() -> Void)? = nil) {
-        let readable = Self.isListable(working) && Self.isListable(library)
+        let scanned = Self.scan(working: working, library: library)
+        afterScan?()
+        for step in applySteps(scanned) { step() }
+    }
+
+    /// 一次掃描的結果：每一場在哪裡，以及兩個根目錄是不是都列得出來。
+    public struct Scan: Sendable {
+        public let located: [UUID: URL]
+        public let readable: Bool
+    }
+
+    /// 掃描兩個根目錄底下一層的場次（會讀每一場的 `session.json`，可能很慢）。不寫任何東西。
+    public static func scan(working: URL, library: URL) -> Scan {
+        let readable = isListable(working) && isListable(library)
         var located: [UUID: URL] = [:]
         for item in SessionLibrary.list(root: working) { located[item.id] = item.directory.url }
         for item in SessionLibrary.list(root: library) { located[item.id] = item.directory.url }
-        afterScan?()
-        do {
-            try FileManager.default.createDirectory(at: byIDDirectory, withIntermediateDirectories: true)
-        } catch {
-            Self.log.error("agent hub 建不起來：\(error.localizedDescription, privacy: .public)")
-            return
-        }
-        // 先修正每一場的入口，記下原本指向哪裡：別名的主人要看它原本的位置才認得出來（改名之後別名指向的已經不在了）
-        var previous: [UUID: URL] = [:]
-        for (id, directory) in located {
-            previous[id] = destination(of: entryURL(for: id))
-            // 掃描之後才被搬走的：不寫（搬走它的那一方會寫新的位置）
-            guard FileManager.default.fileExists(atPath: directory.path) else { continue }
-            do {
-                try replaceLink(at: entryURL(for: id), pointingTo: directory)
-            } catch {
-                Self.log.error("寫不進 \(id.uuidString, privacy: .public) 的入口：\(error.localizedDescription, privacy: .public)")
+        return Scan(located: located, readable: readable)
+    }
+
+    /// 把一次掃描寫成連結的步驟，照順序執行。每一步只處理最多 `chunk` 場、每場只做幾個連結的檔案操作，
+    /// 所以排在順序點上不會久占；每一步執行時才看資料夾還在不在。
+    public func applySteps(_ scanned: Scan, chunk: Int = 200) -> [@Sendable () -> Void] {
+        let ids = scanned.located.keys.sorted { $0.uuidString < $1.uuidString }
+        let chunks = stride(from: 0, to: ids.count, by: max(1, chunk)).map { Array(ids[$0..<min($0 + max(1, chunk), ids.count)]) }
+        let located = scanned.located
+        let readable = scanned.readable
+        // 每一場原本的入口指向哪裡：別名的主人要看它原本的位置才認得出來（改名之後別名指向的已經不在了）
+        let previous = PreviousLinks()
+        var steps: [@Sendable () -> Void] = [
+            {
+                do {
+                    try FileManager.default.createDirectory(at: byIDDirectory, withIntermediateDirectories: true)
+                } catch {
+                    Self.log.error("agent hub 建不起來：\(error.localizedDescription, privacy: .public)")
+                }
+            }
+        ]
+        // 1. 入口
+        for ids in chunks {
+            steps.append {
+                for id in ids {
+                    previous.set(id, destination(of: entryURL(for: id)))
+                    // 掃描之後才被搬走的：不寫（搬走它的那一方會寫新的位置）
+                    guard let directory = located[id], FileManager.default.fileExists(atPath: directory.path) else { continue }
+                    do {
+                        try replaceLink(at: entryURL(for: id), pointingTo: directory)
+                    } catch {
+                        Self.log.error("寫不進 \(id.uuidString, privacy: .public) 的入口：\(error.localizedDescription, privacy: .public)")
+                    }
+                }
             }
         }
-        // 別名：原本的主人先，再輪到其他場次（照 UUID 排序，每次結果一樣）
-        let ordered = located.keys.sorted { $0.uuidString < $1.uuidString }
-        let owners = ordered.filter { id in
-            guard let alias = destination(of: aliasURL(for: id)) else { return false }
-            return Self.same(alias, previous[id]) || Self.same(alias, located[id])
+        // 2. 別名：原本的主人先（照 UUID 排序，每次結果一樣），再輪到其他場次
+        for owners in [true, false] {
+            for ids in chunks {
+                steps.append {
+                    for id in ids {
+                        guard let directory = located[id], FileManager.default.fileExists(atPath: directory.path) else { continue }
+                        if owners {
+                            guard let alias = destination(of: aliasURL(for: id)),
+                                Self.same(alias, previous.get(id)) || Self.same(alias, directory)
+                            else { continue }
+                        }
+                        linkAlias(id, to: directory, previous: previous.get(id), takeOver: readable)
+                    }
+                }
+            }
         }
-        for id in owners + ordered.filter({ !owners.contains($0) }) {
-            guard let directory = located[id], FileManager.default.fileExists(atPath: directory.path) else { continue }
-            linkAlias(id, to: directory, previous: previous[id], takeOver: readable)
-        }
-        guard readable else { return }
-        removeMissing(keeping: Set(located.keys))
+        // 3. 移除確認不見的（兩個根目錄都列得出來時）
+        if readable { steps.append { removeMissing(keeping: Set(located.keys)) } }
+        return steps
     }
 
     // MARK: 內部
@@ -173,4 +213,11 @@ public struct AgentHub: Sendable {
             domain: NSPOSIXErrorDomain, code: Int(code),
             userInfo: [NSFilePathErrorKey: path, NSLocalizedDescriptionKey: "\(path)：\(String(cString: strerror(code)))"])
     }
+}
+
+/// 重新整理途中記下的「每一場原本的入口」。步驟依序在同一個順序點上執行，鎖只是為了 Sendable。
+private final class PreviousLinks: Sendable {
+    private let links = Mutex<[UUID: URL]>([:])
+    func set(_ id: UUID, _ url: URL?) { links.withLock { $0[id] = url } }
+    func get(_ id: UUID) -> URL? { links.withLock { $0[id] } }
 }

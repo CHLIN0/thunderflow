@@ -45,17 +45,24 @@ public struct AgentEntry: Sendable {
                     meta: session.meta, directory: session.directory, state: .interrupted, elapsed: session.recordedDuration)
                 attempt("把中斷的場次寫成 interrupted") { try status.write(to: session.directory) }
             }
-            refreshLinks()
         }
+        refresh(wait: wait)
     }
 
     /// 重新整理連結（App 啟動、回到前景）：照工作目錄與 Library 底下一層的場次修正，確認不見的移除。
     ///
-    /// 掃描與寫入都在順序點上，期間別的寫入（例如結束處理搬進 Library 之後修正入口）排在後面；
-    /// 掃描之後才被搬走的資料夾不再存在，不會寫連結指向它（`AgentHub` 不寫指向不存在的資料夾的連結），
-    /// 排在後面的那一筆會寫上新的位置。
+    /// 掃描（讀每一場的 `session.json`，Library 在 iCloud 時可能很慢）在順序點外面做，只把寫入分成幾個短的步驟排進去：
+    /// 慢的掃描不會擋住結束處理。寫入時才看資料夾還在不在：掃描之後才被搬走的不寫（`AgentHub` 不寫指向不存在的
+    /// 資料夾的連結），搬走它的那一方會寫上新的位置。`wait: false` 時掃描也在背景做。
     public func refresh(wait: Bool = true) {
-        perform(wait) { refreshLinks() }
+        let scan = { [self] in
+            let scanned = AgentHub.scan(working: workingRoot, library: libraryRoot)
+            checkpoint?(.refreshScanned)
+            let steps = hub.applySteps(scanned)
+            for step in steps.dropLast() { queue.async(execute: step) }
+            if let last = steps.last { perform(wait, last) }
+        }
+        if wait { scan() } else { DispatchQueue.global(qos: .utility).async(execute: scan) }
     }
 
     /// 開始錄音：建立入口與 `current`，寫第一份狀態，開始錄音中的定時更新。
@@ -102,6 +109,9 @@ public struct AgentEntry: Sendable {
         _ directory: SessionDirectory, with finalizer: SessionFinalizer,
         onProgress: (@Sendable (FinalizationStep, SessionDirectory) -> Void)? = nil
     ) async throws -> SessionDirectory {
+        // 停止的交接（finishing、移除 current）排在前面：等它做完才開始，結束處理的第一筆寫入之前它一定已經寫好。
+        // 不占住執行緒：排一個空的工作進順序點，輪到它時才繼續
+        await withCheckedContinuation { continuation in queue.async { continuation.resume() } }
         let latest = Latest(directory)
         do {
             let final = try await finalizer.finalize(directory) { step, current in
@@ -176,10 +186,6 @@ public struct AgentEntry: Sendable {
     }
 
     // MARK: 內部（在順序點上執行）
-
-    private func refreshLinks() {
-        hub.refresh(working: workingRoot, library: libraryRoot) { checkpoint?(.refreshScanned) }
-    }
 
     private func update(_ directory: SessionDirectory) {
         guard let meta = try? directory.loadMeta() else { return }
