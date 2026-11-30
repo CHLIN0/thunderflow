@@ -122,3 +122,10 @@ BR 的原話（2026-11-30）：「另外還有把螢幕畫面擷取也做進來�
 - 刪除、跳過或放寬任何既有測試（A2 只能照新的規格更新預期文字，獨立提交）；改 CI 設定求綠。
 - 讀取鑰匙圈、把任何憑證寫進檔案或 log；改到負責人自己的設定。
 - push、merge、force-push。
+
+## 審查與驗收紀錄（host）
+
+- Builder：Codex gpt-6.2-sol high（T3 child），head da200c4（base W3 9963805）。五個既有檔的修改被 decision-safety 擋下（事件 065650ccdabd882f10bf10fc，理由「可能覆蓋未提交變更」，事後確認五檔乾淨、可能是誤判），照規則留給 BR：review patch `scratchpad/w4a-blocked-065650cc.patch`，在 da200c4 上 `git apply --check` 乾淨；沒套用前 package 編不過。
+- 盲審新的 Claude Opus 5.5 high（在 /tmp 副本套 patch）：round 1（1b7a6f6）CHANGES：3 個 P1（每場只存得下第一張：每次提交都建 `frames/`、測試 target 編不過、`make app` 的 Sendable 錯誤）、P2（提交時 epoch 檢查沒有測試）、P3 兩個。round 2（da200c4）：全部 FIXED，突變 M1–M5 都紅，**VERDICT MERGE**（以套上 patch 為前提）。完整測試 925 個：2 個已知 CAF ＋ 8 個負載下的逾時（單獨重跑都過）。`make app`、`make phone` 通過。
+- follow-up（P3，owner host）：`recoversAndPublishesOnlyIndexedFrames` 的 5 秒期限在平行全套時偶爾逾時；`ScreenCaptureController.reconcile` 的 `isCapturing` 判斷與選擇器的 ObjectIdentifier 比對只能實機驗（E10／E12）。
+- 待 BR：套用被擋的 patch（或改由其他方式核准）；E10 的自我檢查需要「螢幕錄製」權限（隱藏啟動時回報 permission=denied，沒有重試）；E11 host 在權限之後量；E12 BR 操作。
