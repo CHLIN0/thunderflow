@@ -151,4 +151,85 @@ struct AgentOrderingTests {
         #expect(roots.hub.target(roots.hub.entryURL(for: id)) == directory.url.standardPath)
         #expect(try LiveStatus.read(from: directory).state == .finishing)
     }
+
+    // MARK: R2-1、R2-2（第 2 輪盲審）
+
+    /// 一個在 `refreshScanned` 停住、直到 `release` 變成 true 的重新整理（最多 20 秒）。
+    private func heldRefresh(_ roots: AgentFixture.Roots, entered: LockedValue<Bool>, release: LockedValue<Bool>) -> AgentEntry {
+        AgentEntry(hub: roots.hub, workingRoot: roots.working, libraryRoot: roots.library) { point in
+            guard point == .refreshScanned else { return }
+            entered.withValue { $0 = true }
+            waitOnThread(release, seconds: 20)
+        }
+    }
+
+    @Test("重新整理的掃描很慢（例如 Library 在 iCloud）時，另一場的結束處理照樣往下做，不被它擋住")
+    func slowRefreshDoesNotHoldFinalization() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.working, state: .finalizing, journal: true)
+        let entered = LockedValue(false)
+        let release = LockedValue(false)
+        defer { release.withValue { $0 = true } }
+        heldRefresh(roots, entered: entered, release: release).refresh(wait: false)
+        #expect(await waitUntil { entered.value })
+
+        let entry = roots.entry
+        let final = Task.detached { try await entry.finalize(directory, with: roots.finalizer()) }
+        let progressed = await waitUntil(timeout: .seconds(5)) {
+            FileManager.default.fileExists(atPath: directory.transcriptURL.path)
+        }
+        release.withValue { $0 = true }
+        _ = try await final.value
+        #expect(progressed)
+    }
+
+    @Test("按了停止（排進去就返回）之後才開始的結束處理：第一筆寫入之前，current 已經移除、狀態已經是 finishing")
+    func stoppingPrecedesFirstFinalizationWrite() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let directory = try AgentFixture.session(in: roots.working, state: .finalizing, journal: true)
+        let id = try directory.loadMeta().id
+        let reporter = LiveStatusReporter(directory: directory) { .init(state: .recording, elapsed: 3, source: "系統音訊") }
+        defer { reporter.stop() }
+        roots.entry.recordingStarted(id: id, reporter: reporter)
+        let entered = LockedValue(false)
+        let release = LockedValue(false)
+        defer { release.withValue { $0 = true } }
+        heldRefresh(roots, entered: entered, release: release).refresh(wait: false)
+        #expect(await waitUntil { entered.value })
+
+        roots.entry.recordingStopping(reporter: reporter, wait: false)
+        let entry = roots.entry
+        let final = Task.detached { try await entry.finalize(directory, with: roots.finalizer()) }
+        let started = await waitUntil(timeout: .seconds(5)) { (try? directory.loadMeta().completedSteps.isEmpty) == false }
+        let currentExists = exists(roots.hub.currentURL)
+        let state = try? LiveStatus.read(from: directory).state
+        release.withValue { $0 = true }
+        _ = try await final.value
+        #expect(started)
+        #expect(!currentExists)
+        #expect(state == .finishing)
+    }
+
+    @Test("開始、停止、再開始第二場：第一場的結束處理不動第二場的 current")
+    func secondRecordingKeepsCurrent() async throws {
+        let roots = try AgentFixture.Roots()
+        defer { roots.tmp.remove() }
+        let first = try AgentFixture.session(in: roots.working, state: .finalizing, journal: true)
+        let second = try AgentFixture.session(in: roots.working)
+        let firstReporter = LiveStatusReporter(directory: first) { .init(state: .recording, elapsed: 3, source: "系統音訊") }
+        let secondReporter = LiveStatusReporter(directory: second) { .init(state: .recording, elapsed: 0, source: "系統音訊") }
+        defer {
+            firstReporter.stop()
+            secondReporter.stop()
+        }
+        roots.entry.recordingStarted(id: try first.loadMeta().id, reporter: firstReporter, wait: false)
+        roots.entry.recordingStopping(reporter: firstReporter, wait: false)
+        roots.entry.recordingStarted(id: try second.loadMeta().id, reporter: secondReporter, wait: false)
+        _ = try await roots.entry.finalize(first, with: roots.finalizer())
+        #expect(roots.hub.target(roots.hub.currentURL) == second.url.standardPath)
+        #expect(try LiveStatus.read(from: second).state == .recording)
+        #expect(!secondReporter.isFinished)
+    }
 }
