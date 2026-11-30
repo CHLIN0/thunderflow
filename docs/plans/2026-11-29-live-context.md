@@ -1,0 +1,34 @@
+# Fork 計畫：live context（br/live-context）
+
+- 負責人：BR（CHLIN0）。Host：Claude（Opus 5.5）。
+- 基準：上游 `ruan330/thunderflow` 的 `m2/assemble` 4b8cb4e（2026-11-25），fork 分支 `br/live-context`（2026-11-29 建立並推到 CHLIN0）。
+- 架構方向與理由：Host 交付的報告網站（2026-11-28，11 頁；事件日誌為主幹、場次 ID、知識整理、畫面紀錄、麥克風與回音、翻譯）。
+- 本檔是決策當下的 why；現況以程式碼為準。
+
+## 原則
+
+1. 小步：一波只做一件可以單獨驗收的事，預設值維持上游現狀，新行為用開關打開。
+2. 翻譯的改動一次只改一個變數，用固定語料比較（合成稿＋AMI ES2004a／EN2002a＋一場真實講座，各 10 分鐘，私人錄音只放 `Benchmarks/private/`）。
+3. 上游規則照舊：測試先行（`test:` 提交在 `feat:` 之前）、不改測試求綠、憑證只放 Keychain、檔案就是資料。fork 可以加第三方套件，但要真的值得（BR 2026-11-29），本波不需要。
+4. fork 自己的設計決策記在 DESIGN.md 第 11 節，編號用 `F1`、`F2`……，不和上游的 `D` 編號衝突。
+
+## 波次
+
+| 波 | 內容 | 狀態 |
+|---|---|---|
+| S0 | fork 分支 `br/live-context`＝上游 4b8cb4e | 完成（2026-11-29） |
+| W1a | 場次短碼、給 agent 的固定入口（by-id、current）、`live-status.json`、「複製給 agent 的提示」 | brief：`docs/briefs/w1a-agent-entry.md` |
+| W1b | 翻譯實驗開關：定稿與暫定譯文分開的處理等級、`thunderbench` 的對應參數與請求數統計 | brief：`docs/briefs/w1b-translation-tiers.md` |
+| 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
+
+W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
+
+## 實測紀錄
+
+- 2026-11-29 合成稿（約 90 秒 ×3）：所有翻譯請求開 priority，白字中位數 1.11–1.52 → 0.83–0.86 秒，P95 2.0–3.1 → 1.2–1.6 秒。短稿的 P95 雜訊大，之後用 10 分鐘的語料。
+- 真實語料（10 分鐘 ×3）的基準與 priority：見 `Benchmarks/results/` 的報告（只寫統計數字）。
+
+## 未決（要 BR 決定）
+
+- Library 預設位置：上游 D37 是 iCloud；報告建議 fork 預設本機。本波不動。
+- 要不要把場次 ID／複製提示整理成 PR 給上游：等 W1a 用過之後再決定。
