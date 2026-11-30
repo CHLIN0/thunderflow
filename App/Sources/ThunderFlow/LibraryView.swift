@@ -229,6 +229,13 @@ struct SessionDetailView: View {
                     }
                     .help("複製 transcript.md 的路徑，給 AI agent 讀")
                 }
+                // 任何一場都可以（還在處理中、還沒有標題的也是）：提示裡的入口不會因為搬移、改名而失效（F1）
+                Button {
+                    Task { await model.copyForAgent(id: item.id, directory: item.directory) }
+                } label: {
+                    Label("複製給 agent", systemImage: "sparkles")
+                }
+                .help("複製一段提示，貼給 AI agent，它就知道這一場在哪裡、怎麼讀最新內容")
                 WorkshopButton(sessionID: item.id, directory: item.directory, meta: item.meta)
             }
             .controlSize(.small)
