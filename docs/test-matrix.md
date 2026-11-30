@@ -58,3 +58,38 @@ Input domain：一台 Mac；輸出是內建喇叭、耳機孔、藍牙耳機、U
 | C16 | 「系統預設的麥克風（開始時決定）」：錄音中系統預設從 A 換成 B、A 還在 → 不重新開始；A 不見 → deviceLost，用新的系統預設 | ThunderKit 公開 API（`CaptureWatch`） | unit | 盲審 | 跟著換 → 紅 | synthetic | | yes | 把現在的行為定下來 |
 | C17 | 串流對照與格式檢查（純函式）：子裝置的輸入串流數與擷取點的串流數對得上 aggregate 的串流清單時產生正確的對照；數量不符時丟出錯誤、不開始；格式不是 32-bit 浮點或取樣率和回傳值不一致時不開始；麥克風 24 kHz、主裝置 48 kHz 時回傳 48 kHz | ThunderKit 公開 API | unit | 盲審 | 數量不符照樣開始 → 紅 | synthetic | | yes | |
 | C12 | 單一來源的回歸：只選「系統音訊」或只選一個麥克風時，既有的換來源、裝置不見、睡眠喚醒、收不到聲音提醒的測試全部照樣通過；`make phone` 能編譯 | ThunderKit＋`make phone` | unit＋build | 盲審 | — | synthetic | 既有測試 | yes | |
+
+## W3 輸入面板（brief：`docs/briefs/w3-input-mixer.md`）
+
+Input domain：1–4 個來源；大小 0–200%；錄音中、暫停中拖動與切換靜音；全部靜音；錄音中換來源、裝置不見縮小組合。
+
+| 列 | 驗收（入口看到的行為） | 入口 | 層級 | 誰跑 | 弄壞時會紅？ | 資料 | 測試位置 | CI | 備註 |
+|---|---|---|---|---|---|---|---|---|---|
+| D1 | 混音：每個來源平均後乘上大小再相加、限幅；靜音的來源不進輸出；大小 2.0 時限幅在 ±1；gain 1.0 沒靜音時輸出和改之前逐位元相同（單一來源與混合來源都驗） | ThunderKit（`CaptureMixer`，合成 AudioBufferList） | unit | 盲審 | gain 沒乘上 → 紅；單一來源的輸出變了 → 紅 | synthetic | | yes | 既有 CaptureMixer 測試不改 |
+| D2 | 控制值在錄音中改了，下一次 callback 就生效；從另一條執行緒改、callback 不上鎖不配置記憶體 | ThunderKit | unit | 盲審 | 要重新開始才生效 → 紅 | synthetic | | yes | 讀 diff 確認 callback 內沒有配置 |
+| D3 | 每個來源的「最近音量」反映這一次的峰值（乘 gain 之前）；靜音時照樣量 | ThunderKit | unit | 盲審 | 靜音時音量變 0 → 紅 | synthetic | | yes | |
+| D4 | 控制值跟著來源走：換來源（F3）、裝置不見縮小組合之後，還在的來源保留大小與靜音；新加入的來源是 100%、沒靜音 | ThunderKit（`LiveRecording`，假的收音來源） | unit | 盲審 | 換來源後大小被重設 → 紅 | synthetic | | yes | |
+| D5 | 設定：`sourceGains` 依來源鍵記住大小；新的一場開始時沒有任何來源是靜音；沒有記過的來源是 100% | ThunderKit（純函式）＋AppSettings | unit | 盲審 | 記住靜音 → 紅 | synthetic | | yes | |
+| D6 | 日誌：靜音／取消靜音各一筆 `mix` 紀錄（src、mute），即時逐字稿有「〔靜音：…〕」「〔取消靜音：…〕」；拖動大小不記；舊的讀取端跳過 `mix` 不出錯 | ThunderKit（`RecordingSession`、日誌讀取） | unit | 盲審 | 不記 mix → 紅 | synthetic | | yes | |
+| D7 | 面板的文字與狀態（純函式）：每列名稱＋種類、百分比文字、靜音按鈕的說明、全部靜音時標題「全部靜音中」且收不到聲音的提醒不出現、標題的說明文字照 brief 第 6 點 | ThunderKit（ThunderUI） | unit | 盲審 | 全部靜音仍提醒 → 紅 | synthetic | | yes | |
+| D8 | 從 App 的真正入口：自我檢查用音檔來源與 `-selfTestSourceSteps "3:gain=file:50;6:mute=file;9:unmute=file"`，每一步印出的 gains／muted 照預期；靜音那段的整體音量接近 0、取消後恢復；日誌兩筆 `mix`；截圖看得到面板；`sourceGains` 寫進 `-selfTestDefaultsSuite` | App（`-selfTestSourceSteps`，走面板同一個方法） | e2e＋live smoke | builder 跑不需要 Key 的部分；host 跑整場 | 另寫一條路 → 紅 | 音檔；整場用真的服務（約 US$0.02） | 手動，指令附在報告 | no | 附 head SHA |
+| D9 | 錄音中的 CPU：面板打開時比 base（ca0e1b9）增加不超過 1 個百分點；收起時不增加 | App（`-reportPerf YES` 或 `make measure-recording`） | perf | builder 量、host 複核 | — | 音檔 | 手動 | no | 前後各量一次，附數字 |
+
+## W4a 畫面紀錄：換頁存圖與畫面面板（brief：`docs/briefs/w4-screen-record.md`）
+
+Input domain：macOS 15+；一個視窗或螢幕；靜止或一直在變的畫面；電源狀態與溫度；權限未決定／拒絕；目標消失；一場 0–3 小時。
+
+| 列 | 驗收（入口看到的行為） | 入口 | 層級 | 誰跑 | 弄壞時會紅？ | 資料 | 測試位置 | CI | 備註 |
+|---|---|---|---|---|---|---|---|---|---|
+| E1 | 存圖判斷：差異超過門檻才存；未滿最短間隔不存；每分鐘上限；idle 的格子不處理 | ThunderKit（純函式，合成灰階圖） | unit | 盲審 | 拿掉上限 → 紅 | synthetic | | yes | |
+| E2 | 預設檔與自訂值對應到擷取設定（每秒幾格、長邊、品質、上限、門檻）；自訂值超出範圍時夾在範圍內 | ThunderKit | unit | 盲審 | 省電與標準對調 → 紅 | synthetic | | yes | |
+| E3 | 自動降級：用電池降一級（自訂不動）、低耗電 → 省電、serious → 暫停、回到 nominal／fair 繼續；面板文字標出原因 | ThunderKit（純函式） | unit | 盲審 | 用電池不降 → 紅 | synthetic | | yes | |
+| E4 | 日誌與檔案：`screen` on/off（含 why）、`frame`（at、file、w、h）的格式；檔名的序號與時間；即時逐字稿的「〔畫面：…〕」；`session.json` 的 `frameCount`；舊的讀取端跳過不出錯 | ThunderKit（`RecordingSession`） | unit | 盲審 | 檔名時間錯 → 紅 | synthetic | | yes | |
+| E5 | `live-status.json` 的 `files.frames` 與 `frameCount`；agent 提示多的那一行逐字照 brief 第 4 點（A2 照新規格更新，獨立提交） | ThunderKit | unit | 盲審 | 改一個字 → 紅 | synthetic | | yes | |
+| E6 | 生命週期：暫停 → 擷取暫停、繼續 → 繼續；停止 → 等存檔寫完（最多 3 秒）才搬移；每場開始時是關的、預設檔記住 | ThunderKit（假的擷取來源） | unit | 盲審 | 停止時不等寫完 → 紅 | synthetic | | yes | |
+| E7 | 權限被拒、目標消失、存檔失敗：錄音照常、面板與橫幅文字照 brief、日誌 why 正確 | ThunderKit（假的擷取來源）＋讀 diff | unit | 盲審 | 被拒時錄音停掉 → 紅 | synthetic | | yes | |
+| E8 | 面板的文字（純函式）：狀態行、負擔行、沒在錄音時的說明、收起時的張數 | ThunderKit | unit | 盲審 | — | synthetic | | yes | |
+| E9 | 擷取與存檔不在錄音路徑：`RecordingSession.process` 與音訊 callback 不呼叫任何畫面相關的程式 | 讀 diff＋既有的錄音路徑測試 | review | 盲審 | — | — | | yes | |
+| E10 | 實機：`-selfTestScreen ownWindow` 跑 60 秒、每 3 秒換一張合成投影片，三種預設檔各一次：存下的張數接近換頁次數（受每分鐘上限限制）、`frames/` 有圖、日誌有對應的 `frame`、印出 cpu.app 與 cpu.screen；畫面靜止 60 秒時 0 張且 cpu.screen 接近 0 | App | live smoke | builder 跑、host 複核 | — | 合成畫面 | 手動 | no | 附數字與 head SHA |
+| E11 | 負擔實測：同一個 2 分鐘靜止投影片與 2 分鐘一直在變的畫面（例如捲動），省電／標準／清晰各一次，記 App CPU、畫面 CPU、張數、容量 | App | perf | host | — | 合成畫面 | 手動 | no | 結果寫進報告 |
+| E12 | BR 操作：在真的簡報或網頁上錄一段，打開系統選擇器選視窗、看面板、換預設檔、拔電源看降級、複製給 agent 後 agent 讀得到 `frames/` | App（BR 用滑鼠） | manual | BR | — | 真的畫面（只在 BR 的 Mac） | 使用教學 | no | host 記結果 |

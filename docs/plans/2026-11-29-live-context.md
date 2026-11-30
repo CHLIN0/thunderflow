@@ -21,6 +21,9 @@
 | W1b | 翻譯實驗開關：定稿與暫定譯文分開的處理等級、`thunderbench` 的對應參數與請求數統計 | `task/w1b-translation-tiers` 2ff5e7d：盲審 1 輪 MERGE，B1–B7 通過；待 BR 決定合併與推送 |
 | 整合 | 本機分支 `int/wave1` 0ffec63＝`br/live-context` ece4525 ＋ W1a ＋ W1b（DESIGN.md 第 11 節 F1／F2 並存、TESTS.md 重新產生）：給 BR 實際操作、也是 W2 的起點。`br/live-context` 本身沒動 | 完成（2026-11-29）；ThunderKit 全部測試：起點就失敗的 2 個 CAF 測試以外，時間相關的逾時單獨重跑都過 |
 | W2 | 多來源收音：電腦聲音與每個麥克風分開列、標出種類、可以複選，混成一路送辨識；系統音訊不再打開輸出裝置（AirPods）的麥克風 | BR 2026-11-29 提出（戴藍牙耳機時用電腦麥克風收現場），brief `docs/briefs/w2-multi-source.md`、矩陣 C1–C12；design gate 中 |
+| W3 | 輸入面板：字幕下面每個來源一列（音量條、大小 0–200%、靜音），立刻生效、不重新開始收音；靜音記進日誌 | BR 2026-11-30 提出；brief `docs/briefs/w3-input-mixer.md`、矩陣 D1–D9；design gate 中；等 BR 說「開始」 |
+| W4a | 畫面紀錄：換頁才存圖、右邊的畫面面板、預設檔＋自訂 fps／解析度／品質、負擔顯示、自動降級；agent 讀得到 `frames/` | BR 2026-11-30 提出；brief `docs/briefs/w4-screen-record.md`、矩陣 E1–E12；design gate 中；W3 之後做 |
+| W4b | 畫面紀錄的錄影模式：HEVC、fps、解析度、碼率 | 設計記在 W4 brief，W4a 之後再定 |
 | 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音與回音處理 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
 
 W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
