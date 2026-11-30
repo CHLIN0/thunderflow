@@ -78,19 +78,19 @@ Input domain：1–4 個來源；大小 0–200%；錄音中、暫停中拖動�
 
 ## W4a 畫面紀錄：換頁存圖與畫面面板（brief：`docs/briefs/w4-screen-record.md`）
 
-Input domain：macOS 15+；一個視窗或螢幕；靜止或一直在變的畫面；電源狀態與溫度；權限未決定／拒絕；目標消失；一場 0–3 小時。
+Input domain：macOS 26+；一個視窗或螢幕；靜止或一直在變的畫面；電源狀態與溫度 nominal–critical；選擇器取消或失敗；擷取被系統停止；目標消失；寫圖時當掉；一場 0–3 小時。
 
 | 列 | 驗收（入口看到的行為） | 入口 | 層級 | 誰跑 | 弄壞時會紅？ | 資料 | 測試位置 | CI | 備註 |
 |---|---|---|---|---|---|---|---|---|---|
-| E1 | 存圖判斷：差異超過門檻才存；未滿最短間隔不存；每分鐘上限；idle 的格子不處理 | ThunderKit（純函式，合成灰階圖） | unit | 盲審 | 拿掉上限 → 紅 | synthetic | | yes | |
-| E2 | 預設檔與自訂值對應到擷取設定（每秒幾格、長邊、品質、上限、門檻）；自訂值超出範圍時夾在範圍內 | ThunderKit | unit | 盲審 | 省電與標準對調 → 紅 | synthetic | | yes | |
-| E3 | 自動降級：用電池降一級（自訂不動）、低耗電 → 省電、serious → 暫停、回到 nominal／fair 繼續；面板文字標出原因 | ThunderKit（純函式） | unit | 盲審 | 用電池不降 → 紅 | synthetic | | yes | |
-| E4 | 日誌與檔案：`screen` on/off（含 why）、`frame`（at、file、w、h）的格式；檔名的序號與時間；即時逐字稿的「〔畫面：…〕」；`session.json` 的 `frameCount`；舊的讀取端跳過不出錯 | ThunderKit（`RecordingSession`） | unit | 盲審 | 檔名時間錯 → 紅 | synthetic | | yes | |
-| E5 | `live-status.json` 的 `files.frames` 與 `frameCount`；agent 提示多的那一行逐字照 brief 第 4 點（A2 照新規格更新，獨立提交） | ThunderKit | unit | 盲審 | 改一個字 → 紅 | synthetic | | yes | |
-| E6 | 生命週期：暫停 → 擷取暫停、繼續 → 繼續；停止 → 等存檔寫完（最多 3 秒）才搬移；每場開始時是關的、預設檔記住 | ThunderKit（假的擷取來源） | unit | 盲審 | 停止時不等寫完 → 紅 | synthetic | | yes | |
-| E7 | 權限被拒、目標消失、存檔失敗：錄音照常、面板與橫幅文字照 brief、日誌 why 正確 | ThunderKit（假的擷取來源）＋讀 diff | unit | 盲審 | 被拒時錄音停掉 → 紅 | synthetic | | yes | |
-| E8 | 面板的文字（純函式）：狀態行、負擔行、沒在錄音時的說明、收起時的張數 | ThunderKit | unit | 盲審 | — | synthetic | | yes | |
-| E9 | 擷取與存檔不在錄音路徑：`RecordingSession.process` 與音訊 callback 不呼叫任何畫面相關的程式 | 讀 diff＋既有的錄音路徑測試 | review | 盲審 | — | — | | yes | |
-| E10 | 實機：`-selfTestScreen ownWindow` 跑 60 秒、每 3 秒換一張合成投影片，三種預設檔各一次：存下的張數接近換頁次數（受每分鐘上限限制）、`frames/` 有圖、日誌有對應的 `frame`、印出 cpu.app 與 cpu.screen；畫面靜止 60 秒時 0 張且 cpu.screen 接近 0 | App | live smoke | builder 跑、host 複核 | — | 合成畫面 | 手動 | no | 附數字與 head SHA |
-| E11 | 負擔實測：同一個 2 分鐘靜止投影片與 2 分鐘一直在變的畫面（例如捲動），省電／標準／清晰各一次，記 App CPU、畫面 CPU、張數、容量 | App | perf | host | — | 合成畫面 | 手動 | no | 結果寫進報告 |
-| E12 | BR 操作：在真的簡報或網頁上錄一段，打開系統選擇器選視窗、看面板、換預設檔、拔電源看降級、複製給 agent 後 agent 讀得到 `frames/` | App（BR 用滑鼠） | manual | BR | — | 真的畫面（只在 BR 的 Mac） | 使用教學 | no | host 記結果 |
+| E1 | 存圖判斷：開始、繼續、換目標之後第一張 complete 一定存；之後差異超過門檻才存；未滿最短存圖間隔不存；滑動 60 秒內到上限不存；idle 的格子不處理 | ThunderKit（純函式，合成灰階圖） | unit | 盲審 | 拿掉上限 → 紅；第一張不存 → 紅 | synthetic | | yes | |
+| E2 | 預設檔與自訂值對應到擷取設定（頻率、最短存圖間隔、長邊、品質、上限、門檻）照 brief 第 8 點的表；自訂值超出範圍時夾在範圍內 | ThunderKit | unit | 盲審 | 省電與標準對調 → 紅 | synthetic | | yes | |
+| E3 | 狀態機與降級：擷取在跑 ⇔ requested 且錄音中且沒有阻擋；serious 與 critical 都暫停；交疊的情況（暫停錄音中降溫、使用者停止後降溫、目標消失後降溫）都不自動繼續；用電池降一級（自訂不動）、低耗電 → 省電、條件改變時從使用者選的預設檔重算；面板文字標出原因 | ThunderKit（純函式） | unit | 盲審 | 暫停中降溫就繼續 → 紅 | synthetic | | yes | |
+| E4 | 選擇器的結果：第一次取消 → 關閉、沒有橫幅；換目標取消 → 原目標照常；換目標成功 → 重設基準、日誌 targetChanged；換目標失敗 → 原串流在就照常、不在就停止；錄音停止後才回來的選擇或擷取結果被丟掉；擷取被系統停止 → requested false、橫幅、日誌 why 正確 | ThunderKit（假的擷取與選擇器） | unit | 盲審 | 停止後回來的結果還被處理 → 紅 | synthetic | | yes | |
+| E5 | 日誌與檔案：`screen`（on/off、at、why、target、preset）、`frame`（at、file、w、h）格式；檔名的序號與時間；即時逐字稿的〔畫面：…〕；舊的讀取端跳過不出錯 | ThunderKit（`RecordingSession`、日誌讀取） | unit | 盲審 | 檔名時間錯 → 紅 | synthetic | | yes | |
+| E6 | 提交與停止：提交在鎖裡依序 rename→日誌→張數→逐字稿；停止時先停畫面紀錄（最多等 3 秒）再停錄音；故意卡住的寫圖在逾時後才完成 → 沒有新檔、沒有日誌紀錄、張數不變、工作資料夾沒有被重新建立；佇列滿時丟最新的並計數 | ThunderKit（假的寫圖，可控制卡住） | unit | 盲審 | 逾時後的寫入還提交 → 紅 | synthetic | | yes | |
+| E7 | 復原：`.tmp` 刪掉；有檔沒紀錄的圖保留不算；有紀錄沒檔的不算；復原後畫面紀錄是關的；結束處理後 `frames/` 跟著搬、張數照日誌算 | ThunderKit（`SessionRecovery`、`SessionFinalizer`） | unit | 盲審 | 把沒紀錄的檔算進去 → 紅 | synthetic | | yes | |
+| E8 | `live-status.json` 的 `files.frames` 與 `frameCount`（只算已提交）；agent 提示多的那一行逐字照 brief 第 7 點（A2 照新規格更新，獨立提交） | ThunderKit | unit | 盲審 | 改一個字 → 紅 | synthetic | | yes | |
+| E9 | 面板文字（純函式）：狀態行（含降級與暫停的原因）、負擔行與說明、錯誤說明、沒在錄音時的說明、收起時的張數；`screenPanelCollapsed` 預設 false；擷取與存檔不在錄音路徑（讀 diff） | ThunderKit＋讀 diff | unit＋review | 盲審 | 降級沒標原因 → 紅 | synthetic | | yes | |
+| E10 | 實機（`-selfTestScreen ownWindow`，接電源）：(1) 每 3 秒換一張、跑 60 秒：省電 4±1 張、標準 8±1 張、清晰 20±1 張；日誌 frame 數＝張數；(2) `-selfTestScreenStatic YES` 60 秒：正好 1 張；(3) `-selfTestScreenSteps "20:pause;30:resume;40:stop"`：暫停那 10 秒 0 張、日誌的 screen 紀錄照順序；(4) 印出 cpu.app 與 cpu.screen；(5) 記下這台 Mac 上選擇器路徑是否需要另外的權限（BR 操作時確認） | App | live smoke | builder 跑、host 複核 | 張數超出範圍 → 紅 | 合成畫面 | 手動 | no | 附數字與 head SHA |
+| E11 | 負擔（host，接電源，看得到的視窗）：同一個 2 分鐘靜止與 2 分鐘每 3 秒換一張的合成投影片；畫面紀錄關閉、省電、標準、清晰各一次，取樣 process CPU。**通過條件**：靜止時任何預設檔比關閉多不超過 2 個百分點；每 3 秒換一張時標準比關閉多不超過 5 個百分點；CPU 依省電 ≤ 標準 ≤ 清晰（容許 1 個百分點的雜訊）。另記張數與容量。不宣稱電池時間，只看 CPU 與容量 | App | perf | host | 超過門檻 → 紅 | 合成畫面 | 手動 | no | 結果寫進報告 |
+| E12 | BR 操作：在真的簡報或網頁上錄一段：選擇器選視窗（取消一次、換一次視窗）、看面板、換預設檔、拔電源看降級、複製給 agent 後 agent 讀得到 `frames/` | App（BR 用滑鼠） | manual | BR | — | 真的畫面（只在 BR 的 Mac） | 使用教學 | no | host 記結果 |
