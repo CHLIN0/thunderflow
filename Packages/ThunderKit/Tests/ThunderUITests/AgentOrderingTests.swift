@@ -171,12 +171,15 @@ struct AgentOrderingTests {
         let entered = LockedValue(false)
         let release = LockedValue(false)
         defer { release.withValue { $0 = true } }
-        heldRefresh(roots, entered: entered, release: release).refresh(wait: false)
-        #expect(await waitUntil { entered.value })
+        // 在自己的執行緒上重新整理：不靠背景佇列什麼時候排到（整套測試一起跑時很忙）
+        let held = heldRefresh(roots, entered: entered, release: release)
+        let refreshed = LockedValue(false)
+        onThread(refreshed) { held.refresh() }
+        #expect(await waitUntil(timeout: .seconds(30)) { entered.value })
 
         let entry = roots.entry
         let final = Task.detached { try await entry.finalize(directory, with: roots.finalizer()) }
-        let progressed = await waitUntil(timeout: .seconds(5)) {
+        let progressed = await waitUntil(timeout: .seconds(10)) {
             FileManager.default.fileExists(atPath: directory.transcriptURL.path)
         }
         release.withValue { $0 = true }
@@ -196,13 +199,16 @@ struct AgentOrderingTests {
         let entered = LockedValue(false)
         let release = LockedValue(false)
         defer { release.withValue { $0 = true } }
-        heldRefresh(roots, entered: entered, release: release).refresh(wait: false)
-        #expect(await waitUntil { entered.value })
+        // 在自己的執行緒上重新整理：不靠背景佇列什麼時候排到（整套測試一起跑時很忙）
+        let held = heldRefresh(roots, entered: entered, release: release)
+        let refreshed = LockedValue(false)
+        onThread(refreshed) { held.refresh() }
+        #expect(await waitUntil(timeout: .seconds(30)) { entered.value })
 
         roots.entry.recordingStopping(reporter: reporter, wait: false)
         let entry = roots.entry
         let final = Task.detached { try await entry.finalize(directory, with: roots.finalizer()) }
-        let started = await waitUntil(timeout: .seconds(5)) { (try? directory.loadMeta().completedSteps.isEmpty) == false }
+        let started = await waitUntil(timeout: .seconds(10)) { (try? directory.loadMeta().completedSteps.isEmpty) == false }
         let currentExists = exists(roots.hub.currentURL)
         let state = try? LiveStatus.read(from: directory).state
         release.withValue { $0 = true }
