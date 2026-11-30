@@ -217,6 +217,8 @@ public final class LiveStatusReporter: Sendable {
     private struct State {
         var lastWriteAt: ContinuousClock.Instant?
         var lastLines: Int?
+        /// 上次寫入時即時逐字稿的大小：沒有變就不用重新數行（長的場次每 0.25 秒讀一次整個檔太浪費）。
+        var writtenSize: Int?
         /// 按了停止：之後一律是 finishing，計時器不再寫。
         var finishing = false
         var timer: DispatchSourceTimer?
@@ -253,9 +255,9 @@ public final class LiveStatusReporter: Sendable {
     public func tick(at instant: ContinuousClock.Instant) -> Bool {
         state.withLock { state in
             guard !state.finishing else { return false }
-            let lines = LiveStatus.lineCount(at: directory.liveTranscriptURL)
-            guard lines != state.lastLines else { return false }
             if let last = state.lastWriteAt, instant - last < minimumInterval { return false }
+            guard Self.size(of: directory.liveTranscriptURL) != state.writtenSize else { return false }
+            guard LiveStatus.lineCount(at: directory.liveTranscriptURL) != state.lastLines else { return false }
             do {
                 try write(at: instant, &state)
                 return true
@@ -311,6 +313,8 @@ public final class LiveStatusReporter: Sendable {
     @discardableResult
     private func write(at instant: ContinuousClock.Instant, _ state: inout State) throws -> LiveStatus {
         let meta = try directory.loadMeta()
+        // 先量大小再數行：數完之前又多了一行時，下一次看到的大小不一樣，會重新數
+        let size = Self.size(of: directory.liveTranscriptURL)
         var current = snapshot()
         if state.finishing { current.state = .finishing }
         let status = LiveStatus.make(
@@ -319,7 +323,12 @@ public final class LiveStatusReporter: Sendable {
         try writer(status, directory)
         state.lastWriteAt = instant
         state.lastLines = status.transcriptLines
+        state.writtenSize = size
         return status
+    }
+
+    private static func size(of url: URL) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
     }
 
     private static let log = Logger(subsystem: "io.github.ruan330.thunderflow", category: "agent")
