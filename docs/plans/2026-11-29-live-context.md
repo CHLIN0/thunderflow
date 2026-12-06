@@ -70,6 +70,43 @@ BR 原話（語音輸入）：「把原本的這個即時錄制變成也可以�
 
 **BR 2026-12-06 第三輪**：記得 NVIDIA 新的 8 人講者模型（Nemotron 3 Diarization）→ Codex 加測完成（host 核對 results-diar2.json）：7 人華語片段 Nemotron 3 離線 DER 9.77%、抓對 7 人，FluidAudio 17.71%、只抓 4 人；AMI 四人英文 FluidAudio 17.98% 最好，Nemotron 離線 26.12%（幾乎都是漏標）；Nemotron CPU 每 10 分鐘 12–13 秒。官方測試集找不到 8 人片段。host 建議匯入預設 Nemotron 3、FluidAudio 為輕量替代，待 BR 決定。實測寫進 repo：`Benchmarks/results/b1-asr-diarization-report.md`，新增索引 `Benchmarks/results/README.md`，CLAUDE.md 指向索引（ba84c9a）。BR 看不到 Artifact，報告改用 Preview。保存：BR 指出第二版的前提不準、過度針對單一情境。重新整理：ThunderFlow 是「把聽到、看到的變成 agent 可用的脈絡」，使用者與儲存環境各異（BR 自己的 `~/harness/shared/storage-principles.md`：Mac 只放 working set、錄音放 Google Drive 主存檔＋副本、iCloud 是同步層）。App 不定放法，只守三個原則：資料分角色（原始／衍生並記模型版本／索引／可重建）、不假設檔案在手邊（雲端未下載時不出錯）、管送出去不管放哪裡（每場敏感等級）。上游已有可改 Library 位置、檔案就是資料，不用重做。待 BR 確認三個前提：使用者範圍、每週量、雲端 agent 預設能讀哪些場次。
 
+**BR 2026-12-06 第四輪**（看了流程對照圖之後）：
+- BR 問即時字幕能不能也改用 Qwen3-ASR 1.7B，講者用 Nemotron 3 Diarization，並要求：
+  - 先看模型大小。
+  - UI 顯示記憶體用量，載入哪些模型可以自己勾，講者做成選項。
+  - 擔心兩個模型同時跑的記憶體、耗電、效率與品質。
+- BR 問切句有沒有更好的方案，認為切句和辨識模型有關。
+- BR 提出「滾動精修」：內容確定一段，就用更好的模型重翻，讓摘要與外部 agent 參考，做成選項。
+
+host 回覆：
+- **已知的模型大小與記憶體（B1 的 `/usr/bin/time -l`，處理 10 分鐘檔案）。**
+  - Qwen3-ASR 1.7B 8-bit：硬碟 2.3 GB，常駐 3.0 GB，峰值 4.9 GB。
+  - Qwen3-ASR 0.6B：硬碟 0.96 GB，常駐 1.5 GB，峰值 3.2 GB。
+  - Nemotron 3 Diarization 的 `.nemo` 檔 193 MB，記憶體沒量。
+  - FluidAudio 峰值 0.8 GB。
+- **即時用 Qwen 的限制。** Qwen3-ASR 不是串流模型，mlx-audio 的 `stream_transcribe` 吃整個檔，要即時得每秒重跑一段（LocalAgreement）。
+- **另一個候選。** 這台 Mac 已有天生串流的 Voxtral Mini 4B Realtime 4-bit（2.4 GB）。
+- **派 B2 本機實驗。**
+  - 執行：Codex gpt-6.2-sol high，不上雲、只用公開語料、新下載 ≤3 GB。
+  - 輸出：`asr-bench/b2/`。
+  - 量測項目：
+    - Qwen 1.7B／0.6B 用 LocalAgreement、Voxtral Realtime、Nemotron 串流辨識（若合適）。
+    - 延遲、改寫率、WER、記憶體、CPU、`top` 的耗電欄。
+    - 最佳者與 Nemotron 3 串流同時跑的影響。
+    - 新切句規則下的段長分布。
+- **建議不用等 B2 先定的三件事。**
+  - (a) 講者分三種開法（關／錄完再補／即時），預設「錄完再補」：錄音中零負擔，OpenAI 即時字幕的場次也適用。
+  - (b) 滾動精修做成選項，模型可選。
+    - 費用：terra 約 0.12、sol 約 0.24 美元／小時起。
+    - 摘要讀的是英文原文（DESIGN 5.8），精修中文對摘要幫助有限。真正有幫助的是英文的錯字、術語修正，要保留原始辨識結果。
+  - (c) 設定裡列出本機模型（硬碟、記憶體、下載狀態），錄音中的狀態列顯示記憶體、CPU、耗電。
+- **切句。** 原本的方法是因應 OpenAI 即時服務沒有時間戳與講者的合理設計。換成本機模型後，可改用：
+  - 講者換人；
+  - 模型標點；
+  - 時間戳量到的停頓。
+- **頁面。** scratchpad `w5site/live-local.html`（Preview）。
+- **磁碟提醒。** 可用約 50 GB，低於 BR 的 150 GB 底線。
+
 **要 BR 決定（第二版）**：(1) 匯入辨識用 Qwen3-ASR 1.7B，0.6B 當快速選項；(2) 先做成本機小工具；(3) FluidAudio 分辨講者；(4) 保存改本機正本；(5) 和 P1–P3 同時做。以下是第一版的決定事項，留作紀錄。
 
 **第一版的決定事項**：(1) 預設辨識（建議 Mac 內建；已被 B1 推翻）；(2) 要不要另加第三方本機模型（Whisper／Parakeet；fork 允許但要值得，建議先不加）；(3) Gemini／千問「看整部影片」只當之後的實驗、不當主幹（要上傳整部影片、時間戳未驗證）；(4) 原始影片不複製進場次，只記位置＋抽出的聲音與畫面（建議）或整部複製；(5) 和 P1–P3 小修的先後。
