@@ -11,6 +11,7 @@
 | [m2-local-asr-report.md](m2-local-asr-report.md) | 2026-11-25 | 即時字幕能不能改用 Apple 本機辨識？ | 準確度接近 OpenAI 即時，但英文改寫 30–46%、確定得晚；即時字幕繼續用 OpenAI | SpeechAnalyzer、SpeechTranscriber、本機、免費模式、AMI |
 | [f1-tier-baseline-report.md](f1-tier-baseline-report.md) | 2026-11-29 | 翻譯請求開 `priority` 有多快？（fork） | 白字中位數快約 0.2–0.3 秒；建議 fork 預設「只加速定稿」 | priority、service tier、白字延遲、F1 |
 | [b1-asr-diarization-report.md](b1-asr-diarization-report.md) | 2026-12-06 | 匯入影片用哪個辨識最準？能不能分辨講者？（fork） | 真實語料上本機 Qwen3-ASR 最準（演講 2.97%、華語 4.87%）；講者分辨：英文四人會議本機 FluidAudio 最好（DER 18%，OpenAI 27%），7 人會議 NVIDIA Nemotron 3 最好（9.8%，FluidAudio 只抓到 4 人） | Qwen3-ASR、Whisper、Parakeet、Apple、gpt-transcribe、diarization、DER、FluidAudio、Nemotron、Sortformer、AMI、TED-LIUM、AISHELL-4、匯入影片、W5 |
+| [b2-local-streaming-asr-report.md](b2-local-streaming-asr-report.md) | 2026-12-06 | 即時字幕能不能改用本機模型？講者能不能同時即時跑？（fork） | 跑得動，但沒有一個同時比得上 OpenAI 的準和快：Nemotron 3.5 最快（確定 P95 0.86 秒）但會議錯字 28.9%、幾乎不打句號；Voxtral 準確度相當（24.4%）但華語差、記憶體會長；Qwen3-ASR 最準但確定要 3–4 秒。辨識＋Nemotron 3 講者同時跑互不拖慢（合計 2.8 GiB） | streaming ASR、即時字幕、本機、Qwen3-ASR、Voxtral Realtime、Nemotron 3.5、LocalAgreement、diarization、記憶體、斷句、W5 |
 
 ## 語料
 
