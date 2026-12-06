@@ -209,6 +209,11 @@ host 回覆：
 - 頁面：scratchpad `w5site/seg.html`。
 - 資料：`Benchmarks/private/asr-bench-2026-12-06/b3/`，不含音檔與模型。
 
+**B3b（2026-12-07）**
+- 改用 App 的 Keychain 項目後，OpenAI 回 HTTP 401（Key 失效或被換掉），花費 0，沒有送出任何資料。翻譯盲評與 OpenAI 對照仍缺，等 BR 更新 Key。
+- B3 報告已寫進 `Benchmarks/results/b3-segmentation-report.md`，索引也加了一列。
+- 設定頁改名為「批次語音辨識（Batch ASR）」。串流選項加入 Qwen（標示約 3 秒）；配置檔分成「本機即時・最快（Nemotron＋C）」與「本機即時・最準（Qwen＋B）」。
+
 **要 BR 決定（第二版）**：(1) 匯入辨識用 Qwen3-ASR 1.7B，0.6B 當快速選項；(2) 先做成本機小工具；(3) FluidAudio 分辨講者；(4) 保存改本機正本；(5) 和 P1–P3 同時做。以下是第一版的決定事項，留作紀錄。
 
 **第一版的決定事項**：(1) 預設辨識（建議 Mac 內建；已被 B1 推翻）；(2) 要不要另加第三方本機模型（Whisper／Parakeet；fork 允許但要值得，建議先不加）；(3) Gemini／千問「看整部影片」只當之後的實驗、不當主幹（要上傳整部影片、時間戳未驗證）；(4) 原始影片不複製進場次，只記位置＋抽出的聲音與畫面（建議）或整部複製；(5) 和 P1–P3 小修的先後。

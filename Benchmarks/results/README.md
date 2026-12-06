@@ -12,6 +12,7 @@
 | [f1-tier-baseline-report.md](f1-tier-baseline-report.md) | 2026-11-29 | 翻譯請求開 `priority` 有多快？（fork） | 白字中位數快約 0.2–0.3 秒；建議 fork 預設「只加速定稿」 | priority、service tier、白字延遲、F1 |
 | [b1-asr-diarization-report.md](b1-asr-diarization-report.md) | 2026-12-06 | 匯入影片用哪個辨識最準？能不能分辨講者？（fork） | 真實語料上本機 Qwen3-ASR 最準（演講 2.97%、華語 4.87%）；講者分辨：英文四人會議本機 FluidAudio 最好（DER 18%，OpenAI 27%），7 人會議 NVIDIA Nemotron 3 最好（9.8%，FluidAudio 只抓到 4 人） | Qwen3-ASR、Whisper、Parakeet、Apple、gpt-transcribe、diarization、DER、FluidAudio、Nemotron、Sortformer、AMI、TED-LIUM、AISHELL-4、匯入影片、W5 |
 | [b2-local-streaming-asr-report.md](b2-local-streaming-asr-report.md) | 2026-12-06 | 即時字幕能不能改用本機模型？講者能不能同時即時跑？（fork） | 跑得動，但沒有一個同時比得上 OpenAI 的準和快：Nemotron 3.5 最快（確定 P95 0.86 秒）但會議錯字 28.9%、幾乎不打句號；Voxtral 準確度相當（24.4%）但華語差、記憶體會長；Qwen3-ASR 最準但確定要 3–4 秒。辨識＋Nemotron 3 講者同時跑互不拖慢（合計 2.8 GiB） | streaming ASR、即時字幕、本機、Qwen3-ASR、Voxtral Realtime、Nemotron 3.5、LocalAgreement、diarization、記憶體、斷句、W5 |
+| [b3-segmentation-report.md](b3-segmentation-report.md) | 2026-12-07 | 換成本機辨識後，斷句（何時送翻譯）要怎麼切？（fork） | Qwen 只看句號最好（AMI 句中切斷 28%，現行做法 41%）；Nemotron 幾乎不打句號，用時間戳停頓＋換講者（43%）；OpenAI 維持現行；批次用句號。翻譯品質未測（OpenAI 回 401） | segmentation、斷句、Segmenter、VAD、Silero、時間戳、句號、Nemotron 3.5、Qwen3-ASR、配置檔、W5 |
 
 ## 語料
 
