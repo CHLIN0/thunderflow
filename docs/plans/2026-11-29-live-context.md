@@ -60,7 +60,13 @@ BR 原話（語音輸入）：「把原本的這個即時錄制變成也可以�
 
 **做法（草案）**：選檔＋選語言 → AVFoundation 讀出聲音（不需要 ffmpeg）→ 每隔幾秒看一格、換頁才存，格式與 W4a 的 `frames/` 相同 → 本機辨識 → 沿用整句翻譯（批次、平行）→ 沿用結束處理（transcript.md、精修、摘要）→ Library 裡一場普通的場次，agent 入口照用。之後可加：投影片文字用 Vision OCR（本機）當關鍵詞給辨識與翻譯。分波：W5a 核心（讀檔、本機辨識、批次翻譯、寫出場次，ThunderKit 測試）；W5b 介面（匯入按鈕、拖放、進度、畫面抽取）；W5c 選配的雲端辨識（OpenAI 檔案轉錄）。Lane Strict（多檔功能＋隱私）。
 
-**要 BR 決定**：(1) 預設辨識（建議 Mac 內建）；(2) 要不要另加第三方本機模型（Whisper／Parakeet；fork 允許但要值得，建議先不加）；(3) Gemini／千問「看整部影片」只當之後的實驗、不當主幹（要上傳整部影片、時間戳未驗證）；(4) 原始影片不複製進場次，只記位置＋抽出的聲音與畫面（建議）或整部複製；(5) 和 P1–P3 小修的先後。
+**BR 2026-12-06 第二輪回覆（改變方向）**：
+- 品質：BR 認為 Whisper、Qwen ASR 應該比 Mac 內建好，而且要用「現實的語料」比，不用合成語音。M2 用的是 AMI 真實會議（人工逐字稿），但只比了 Apple 和 OpenAI 即時；今天的兩段沒有參考稿。→ 派 Codex gpt-6.2-sol 做 B1 實驗：AMI 兩場＋TED-LIUM 3 講座，比 Apple、Whisper large-v3(-turbo)、Qwen3-ASR 1.7B（開源、本機）、Parakeet v3、OpenAI gpt-transcribe，並量分辨講者（AMI 參考的講者分段算 DER）。OpenAI 花費上限 1.5 美元，私人錄音不上雲。結果在 scratchpad `asr-bench/`。
+- 分辨講者是必要功能：agent 把多人的話當成同一人說，推理會偏。
+- 看影片：BR 選「交給 agent 理解」（給它換頁畫面、逐字稿、時間對照，必要時讓它自己去讀原檔），先不做多模態模型直接吃影片。
+- 保存：BR 不要全部放雲端，要探討 best practice（Library 現在預設 iCloud，D37）。
+
+**要 BR 決定**：(1) 預設辨識（建議 Mac 內建；B1 結果出來後重新建議）；(2) 要不要另加第三方本機模型（Whisper／Parakeet；fork 允許但要值得，建議先不加）；(3) Gemini／千問「看整部影片」只當之後的實驗、不當主幹（要上傳整部影片、時間戳未驗證）；(4) 原始影片不複製進場次，只記位置＋抽出的聲音與畫面（建議）或整部複製；(5) 和 P1–P3 小修的先後。
 
 ## Follow-up（owner host，未建 builder 波）
 
