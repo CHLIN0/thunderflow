@@ -103,3 +103,22 @@ OpenAI 已將 gpt-4o-transcribe-diarize 標示為已棄用，公告停用日期�
 - **OpenAI 合計約 US$0.6704**，依成功回應的 `usage` 和模型頁費率估算，包含暖機。明細在 `logs/cloud-usage.jsonl`。
 - gpt-transcribe 共 7 次、計費 3,601 秒，每分鐘 US$0.0045，估 US$0.2701。[gpt-transcribe 費率](https://developers.openai.com/api/docs/models/gpt-transcribe)
 - gpt-4o-transcribe-diarize 共 3 次、輸入 23,095 token、輸出 34,261 token，每百萬 token 分別按 US$2.50、US$10 估 US$0.4003。[講者版費率](https://developers.openai.com/api/docs/models/gpt-4o-transcribe-diarize)
+
+## 加測：NVIDIA Nemotron 3 Diarization（同日）
+
+負責人提到 NVIDIA 新出的 8 人講者模型，同一天用同樣的計分方式加測（Codex gpt-6.2-sol 實跑，host 核對 `results-diar2.json`）。新增一段 AISHELL-4 的 7 人片段（L_R004S02C01 第 840–1440 秒；掃描官方測試集 574 個 10 分鐘視窗，活躍講者最多是 7 位，找不到 8 人的片段）。Nemotron 用 NVIDIA NeMo Speech 的固定版本原始碼在 CPU 上跑（PyPI 的 NeMo 3.0.0 載入時回報 `self_attention_model='rope' is not supported`）。
+
+每格：DER 含重疊／排除重疊（%） · 輸出講者數 · 秒／10 分鐘。
+
+| 系統 | ES2004a（4 人） | EN2002a（4 人） | AISHELL-4（3 人） | AISHELL-4（7 人） |
+|---|---:|---:|---:|---:|
+| FluidAudio 離線 | 19.43／12.88 · 4 · 2.96 | 16.99／6.89 · 4 · 2.20 | 3.26／3.26 · 2 · 2.06 | 17.71／16.43 · 4 · 2.34 |
+| Nemotron 3 離線 | 31.00／29.32 · 4 · 12.84 | 22.80／15.63 · 4 · 13.10 | 1.83／1.83 · 3 · 12.10 | 9.77／8.95 · 7 · 11.79 |
+| Nemotron 3 串流 | 30.70／28.83 · 4 · 166.07 | 23.12／15.73 · 4 · 165.50 | 2.39／2.39 · 3 · 157.77 | 10.56／9.64 · 7 · 155.61 |
+| Sortformer 4spk v2 離線 | 29.37／27.08 · 4 · 16.83 | 20.04／11.29 · 4 · 18.08 | 2.32／2.32 · 3 · 17.83 | 33.75／31.75 · 4 · 21.82 |
+| OpenAI 講者版 | 29.85／21.22 · 12 · 145.81 | 24.73／6.63 · 14 · 189.35 | — | — |
+
+- **人多時 Nemotron 明顯較好**：7 人片段只有它抓對 7 個人（DER 9.77%）；FluidAudio 和舊版 Sortformer 都只標出 4 個人。
+- **英文四人會議 FluidAudio 較好**（加權 17.98%，Nemotron 離線 26.12%）。Nemotron 在 AMI 的錯誤幾乎都是漏標（257.67 秒裡 253.17 秒）。
+- **速度**：FluidAudio 每 10 分鐘 2–3 秒，Nemotron 離線約 12–13 秒（CPU），串流整檔處理約 156–166 秒。
+- **限制**：多人的情境只有一段 7 人華語會議；沒有 8 人以上的片段；Nemotron 沒試 GPU（MPS）。
