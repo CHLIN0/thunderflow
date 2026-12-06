@@ -24,6 +24,7 @@
 | W3 | 輸入面板：字幕下面每個來源一列（音量條、大小 0–200%、靜音），立刻生效、不重新開始收音；靜音記進日誌 | BR 2026-11-30 提出；brief `docs/briefs/w3-input-mixer.md`、矩陣 D1–D9；design gate 兩輪＋host 補完；BR 2026-11-30 說「開始」，builder Claude Opus 5.5 medium（`task/w3-input-mixer`，base ca0e1b9）；盲審 Codex gpt-6.2-astra 兩輪＋host 核對，head 9963805；D8 (1)(2) 通過，D8 (3) 等 BR 允許麥克風／系統音訊，D9 量測中 |
 | W4a | 畫面紀錄：換頁才存圖、右邊的畫面面板、預設檔＋自訂 fps／解析度／品質、負擔顯示、自動降級；agent 讀得到 `frames/` | BR 2026-11-30 提出；brief `docs/briefs/w4-screen-record.md`、矩陣 E1–E12；design gate 兩輪＋host 補完；BR 2026-11-30 說「開始」並要求加快、多用 GPT：builder Codex gpt-6.2-sol high（`task/w4a-screen-stills`，base ca0e1b9），和 W3 同時做：先做不碰版面的部分，W3 完成後 rebase 再接面板；head 1b7a6f6（base W3 9963805）。**卡住**：decision-safety 擋下 builder 對 5 個既有檔的修改（事件 065650ccdabd882f10bf10fc，理由「可能覆蓋未提交變更」，事後確認 5 檔是乾淨的，可能是誤判）；照規則由 BR 決定，修改整理成 review patch（scratchpad `w4a-blocked-065650cc.patch`），沒套用前整包編不過。盲審 Claude Opus 5.5 在 /tmp 的副本套 patch 審：round 1 CHANGES（每場只存得下第一張、測試與 App 編譯不過），修正 head da200c4，round 2 進行中；E10 要螢幕錄製權限（被拒、沒重試），待 BR |
 | W4b | 畫面紀錄的錄影模式：HEVC／H.264、fps、解析度、碼率 | brief `docs/briefs/w4b-screen-video.md`、矩陣 V0–V10；design gate 兩輪＋host 補完；2026-11-30 開工（builder Codex gpt-6.2-sol high，`task/w4b-screen-video`，base W4a da200c4；head 893e1b7：V0 通過、HEVC 1 Mbps 實測 1.006、4 Mbps 實測 4.032；測試已提交、實作未做）。**又被擋**：builder 修自己新測試的混合指令被 decision-safety 擋下（1d5f4c7ed1e32be8840ef175，0.84，「覆寫未提交變更」），修改寫成 patch 待 BR（2026-11-30 更正：原本的 `w4b-test-compile-review.patch` 不完整，副本實編還有 `ScreenVideoTests.swift` 漏一個 `\.` 與 `ScreenVideoSettingsTests.swift` 在 `#expect` 裡呼叫 mutating 方法兩處編不過；改用 `scratchpad/w4b-tests-compile.patch`，副本先套 W4a 的 patch 再套它：編得過，18 個測試全紅、原因都是空殼回空值。BR 看不懂 patch 檔，白話審查頁是報告站的 `approve.html`）：五個被擋的檔一律不動，W4b 需要的改動寫成第二份 patch（`w4b-five-files.patch`，疊在 W4a 的 patch 上），在 /tmp 的副本套兩份 patch 編譯測試；螢幕錄製權限沒給時，V0 改用不擷取螢幕、直接把合成畫面餵給 AVAssetWriter 的編碼實驗（V0 量的就是編碼器） |
+| W5 | 匯入影片：把現成的影片或音檔做成一場普通的場次（聲音＋換頁畫面＋逐字稿＋翻譯＋精修＋摘要），預設用 Mac 內建的本機辨識 | BR 2026-12-06 提出（含「一小時一塊美金太貴，探討本機或更便宜的方案」）；提案與實測見下方「W5 提案」，等 BR 回覆決定事項並說「開始」 |
 | 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音與回音處理 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
 
 W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
@@ -42,6 +43,24 @@ W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各
 
 - Library 預設位置：上游 D37 是 iCloud；報告建議 fork 預設本機。本波不動。
 - 要不要把場次 ID／複製提示整理成 PR 給上游：等 W1a 用過之後再決定。
+
+## W5 提案：匯入影片（2026-12-06，待 BR 決定）
+
+BR 原話（語音輸入）：「把原本的這個即時錄制變成也可以吃現成的這個影片的」「一個小時一塊美金這個成本也是有點高」「探討怎麼樣可以使用本地的模型，或者是更便宜的方案」「千問（語音輸入作「君本來」，host 推論）他們的語音模型，甚至可以看影片的模型」「或者其實用傳統的 Whisper 就可以做到」。
+
+**為什麼預設用 Mac 內建辨識**：現成的影片不需要即時，所以「字出現後又改寫」「確定得比較晚」這兩個 M2 擋下本機模式的理由都不存在；M2 用人工逐字稿量過錯字率和 OpenAI 只差 0.5–1 個百分點；免費、聲音不離開電腦、不需要第三方套件。
+
+**本機實測（2026-12-06，M4 Pro，`Benchmarks/private/clips` 兩段各 10 分鐘，不送出任何資料）**：
+- Apple `SpeechTranscriber`（`thunderbench local --speed 0`）：英文講座 7.2 秒、中英夾雜的 AWS 中文場 3.9 秒（en-US）／4.4 秒（zh-TW）。一小時約 25–45 秒。`--speed 10` 和不等待的結果逐字相同。
+- 那段「aws-session」大部分是中文：en-US 只聽出 455 個字、留下 6 段 8 秒以上的空白；zh-TW 涵蓋 594／600 秒，英文術語夾在中文裡。匯入時要讓使用者選語言（Apple 不會自動判斷語言）。
+- Whisper large-v3-turbo（`mlx_whisper`，已在這台 Mac 上）：19 秒／10 分鐘（關掉 condition_on_previous_text 後 14 秒）。預設設定兩段都陷入重複迴圈（一句重複 360 次、66 次）；關掉後英文正常，中文場（被強制成英文）仍有一句重複 18 次。
+- 英文講座上 Apple 與 Whisper 的字數幾乎一樣（1,505／1,493），逐字比對約 30% 不同，多為拼法、口頭禪（you know）、時態；沒有人工參考稿，不能判斷誰對。
+
+**價格（2026-12-06 查，多數來自第三方彙整，動工前以官方頁再核）**，一小時的聲音：OpenAI 即時 1.02、OpenAI 檔案 `gpt-transcribe` 0.27、Deepgram Nova-3 約 0.26、AssemblyAI 0.15–0.21、千問 `qwen3-asr-flash`（國際）0.126、Groq Whisper turbo 0.04、Gemini 3.1 Flash-Lite 聽聲音約 0.07／連畫面約 0.13（依每秒 25 token、每格 70 token 估算，未實測）、Apple 與本機 Whisper 0。翻譯沿用文字模型，約 0.08／小時（M0、D32 的估算）。
+
+**做法（草案）**：選檔＋選語言 → AVFoundation 讀出聲音（不需要 ffmpeg）→ 每隔幾秒看一格、換頁才存，格式與 W4a 的 `frames/` 相同 → 本機辨識 → 沿用整句翻譯（批次、平行）→ 沿用結束處理（transcript.md、精修、摘要）→ Library 裡一場普通的場次，agent 入口照用。之後可加：投影片文字用 Vision OCR（本機）當關鍵詞給辨識與翻譯。分波：W5a 核心（讀檔、本機辨識、批次翻譯、寫出場次，ThunderKit 測試）；W5b 介面（匯入按鈕、拖放、進度、畫面抽取）；W5c 選配的雲端辨識（OpenAI 檔案轉錄）。Lane Strict（多檔功能＋隱私）。
+
+**要 BR 決定**：(1) 預設辨識（建議 Mac 內建）；(2) 要不要另加第三方本機模型（Whisper／Parakeet；fork 允許但要值得，建議先不加）；(3) Gemini／千問「看整部影片」只當之後的實驗、不當主幹（要上傳整部影片、時間戳未驗證）；(4) 原始影片不複製進場次，只記位置＋抽出的聲音與畫面（建議）或整部複製；(5) 和 P1–P3 小修的先後。
 
 ## Follow-up（owner host，未建 builder 波）
 
