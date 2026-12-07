@@ -42,8 +42,10 @@ final class AppModel {
     var level: Float = 0
     /// 這一場開始時有沒有開暫定譯文：預估費用照它算（錄音中切換設定只改變顯示，引擎的做法不變）。
     private(set) var recordingProvisional = false
-    /// 這一場開始時有沒有開加速翻譯（估算費用用）。
+    /// 這一場開始時有沒有開加速翻譯（估算費用用；只加速定稿也照加速算，上限估計）。
     private(set) var recordingFast = false
+    /// 這一場實際交給引擎的處理等級與範圍（自我檢查印出來核對）。
+    private(set) var recordingTier: (tier: String?, scope: TranslationPlanner.ServiceTierScope) = (nil, .all)
 
     /// 這一場到目前為止的預估費用（DESIGN.md 4.3 節）：引擎回報了計費秒數就照它算，還沒回報時照錄下的長度
     /// （規則在 ThunderUI，有測試）。
@@ -151,6 +153,8 @@ final class AppModel {
     var searchText = ""
 
     private var recording: LiveRecording?
+    /// 錄音中寫 `live-status.json` 的那一個（F1，`AgentEntryWiring.swift`）。
+    @ObservationIgnored var agentReporter: LiveStatusReporter?
 
     /// 自我檢查用：收音的 callback 次數、已經錄下的長度、音量。
     var captureDiagnostics: String {
@@ -235,6 +239,7 @@ final class AppModel {
             switch result {
             case .success:
                 self.captureResumed(recording, newSource: true)
+                self.agentStatusChanged()
                 self.banner = recording.captureNotice ?? "已改用「\(recording.sourceDescription)」收音，接著錄同一場。"
             case .failure(let error):
                 // 選單改回實際在用的來源
@@ -313,6 +318,7 @@ final class AppModel {
         observeSleep()
         reloadLibrary()
         resumeUnfinished()
+        agentLaunched()
         // 手機錄音的收件匣（DESIGN.md 5.10 節）：現在看一次，之後回到前景時與每 30 秒再看一次
         watchInbox()
         // 上次當掉或被強制結束時留下的教材暫存（下載中的教材不會跨過 App 重新開啟）
@@ -477,9 +483,10 @@ final class AppModel {
         // 整句的暫定譯文（D33）：每一句 2 個字就送第一個，之後每多 3 個字、至少隔 1 秒
         configuration.translation.sentenceProvisional = true
         configuration.translation.sentenceProvisionalFirstWords = 2
-        // 加速翻譯（OpenAI 的 Fast mode）：預設關閉，翻譯的單價約 2 倍
-        recordingFast = settings.fastTranslation
-        configuration.translation.serviceTier = settings.fastTranslation ? "priority" : nil
+        // 加速翻譯（OpenAI 的 Fast mode）：預設關閉；全部時翻譯的單價約 2 倍，只加速定稿時暫定譯文不加速（F2）
+        recordingFast = settings.translationSpeed.isAccelerated
+        settings.translationSpeed.apply(to: &configuration.translation)
+        recordingTier = (configuration.translation.serviceTier, configuration.translation.serviceTierScope)
         configuration.translation.title = title
         configuration.translation.event = event
         configuration.translation.speaker = speaker
@@ -511,6 +518,7 @@ final class AppModel {
         self.recording = recording
         sourceDescription = recording.sourceDescription
         liveState = .recording
+        agentRecordingStarted(recording)
         // 記住的麥克風不在了：已經改用系統預設的開始錄音，說明這一場用了哪一個（DESIGN.md 5.4 節）
         if let notice = recording.captureNotice { banner = notice }
         // 錄音中不讓電腦因為閒置而睡眠
@@ -539,6 +547,8 @@ final class AppModel {
     func stop(showingResult: Bool = true) async {
         guard let recording, isRecording else { return }
         liveState = .stopping
+        // 排進 agent 的順序點就返回，不擋停止收音（F1）
+        agentRecordingStopping()
         ticker?.cancel()
         ticker = nil
         PerfProbe.recordingStopped()
@@ -595,6 +605,7 @@ final class AppModel {
             recording.pause()
             liveState = .paused
         }
+        agentStatusChanged()
     }
 
     /// 標記重點：記進這一場，字幕最新的那一行加上旗子，並用提示說出標記的時間。
@@ -681,6 +692,7 @@ final class AppModel {
                     Task { @MainActor in self?.updateWorkshopDownload(downloadID, of: sessionID, to: .downloading(progress)) }
                 }
                 self?.removeWorkshopDownload(downloadID, of: sessionID)
+                self?.agentWorkshopFinished(sessionID)
                 switch outcome {
                 case .complete(let folder):
                     self?.notify(.info, "教材下載好了：\(folder.lastPathComponent)")
@@ -918,10 +930,12 @@ final class AppModel {
 
     private func runFinalization(_ directory: SessionDirectory, id: UUID, showWhenReady: Bool, resumed: Bool) async {
         let finalizer = await finalizer(needsModel: settings.autoSummary)
+        let entry = agentEntry
         Task.detached(priority: .utility) { [weak self] in
             var failure: String?
             do {
-                try await finalizer.finalize(directory) { step, _ in
+                // 每一步之後 agent 的入口與 live-status.json 跟著更新（F1）
+                try await entry.finalize(directory, with: finalizer) { step, _ in
                     Task { @MainActor in
                         guard let self else { return }
                         self.processing[id] = Self.label(for: step)
@@ -1123,10 +1137,12 @@ final class AppModel {
 
     private func runRegeneration(_ item: SessionLibrary.Item) async {
         let finalizer = await finalizer(needsModel: true)
+        let entry = agentEntry
         Task.detached(priority: .utility) { [weak self] in
             var failure: String?
             do {
-                try await finalizer.regenerateSummary(item.directory)
+                // 沒有標題的場次會改名：agent 的入口跟著新的資料夾（F1）
+                entry.sessionChanged(try await finalizer.regenerateSummary(item.directory))
             } catch SessionFinalizerError.inProgress {
                 failure = "這一場正在處理中，請等它做完再試一次"
             } catch {

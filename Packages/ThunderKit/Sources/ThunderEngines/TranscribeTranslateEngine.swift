@@ -27,6 +27,10 @@ public struct TranscribeTranslateEngine: LiveCaptionEngine {
     private let apiKey: String
     private let connector: any RealtimeConnector
     private let textModel: any TextModel
+    private let statistics = StatisticsBox()
+
+    /// 最近一次 `run` 的翻譯請求統計（F2，給實驗用）。事件串流結束之後讀一次就是整場的數字。
+    public var translationStatistics: TranslationPlanner.Statistics { statistics.value }
 
     /// - Parameters:
     ///   - apiKey: 只放在記憶體裡，隨連線的 `Authorization` 標頭送出。
@@ -46,10 +50,11 @@ public struct TranscribeTranslateEngine: LiveCaptionEngine {
 
     public func run(audio: AsyncStream<AudioChunk>, config: EngineConfig) -> AsyncStream<CaptionEvent> {
         let (events, output) = AsyncStream<CaptionEvent>.makeStream()
-        let task = Task { [configuration, apiKey, connector, textModel] in
+        let task = Task { [configuration, apiKey, connector, textModel, statistics] in
             let run = EngineRun(
                 configuration: configuration, apiKey: apiKey, connector: connector, textModel: textModel, output: output)
             await run.run(audio: audio)
+            statistics.value = run.translationStatistics
             output.finish()
         }
         // 沒有人讀事件了（場次放棄引擎）：盡快停止
@@ -278,6 +283,8 @@ private final class EngineRun {
     }
 
     /// 整句模式：英文帶的句子編號（正在說的那一句）。不是整句模式時是 nil。
+    var translationStatistics: TranslationPlanner.Statistics { planner.statistics }
+
     private var openSentence: Int? { sentences ? planner.openSentence : nil }
     private var sentences: Bool { planner.configuration.sentences }
 
@@ -414,6 +421,26 @@ private final class EngineRun {
             if !Task.isCancelled { feed.yield(.tick) }
         }
         timer = (deadline, task)
+    }
+}
+
+/// 引擎的請求統計：執行的 task 寫入，讀的人在別的執行緒讀。
+private final class StatisticsBox: @unchecked Sendable {
+    // @unchecked Sendable：唯一的狀態由鎖保護。
+    private var stored = TranslationPlanner.Statistics()
+    private let lock = NSLock()
+
+    var value: TranslationPlanner.Statistics {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+        set {
+            lock.lock()
+            stored = newValue
+            lock.unlock()
+        }
     }
 }
 

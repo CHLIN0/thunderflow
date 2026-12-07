@@ -102,6 +102,10 @@ public final class LiveRecording: @unchecked Sendable {
     /// 目前收音用的來源設定：開始時是 `Options.source`，換過來源（`switchSource(to:)`）之後是新選的。
     public var source: CaptureSource { state.withLock { $0.source } }
 
+    /// 這一場到目前為止用過的音訊來源，例如「系統音訊、MacBook Pro 麥克風」（D35；和結束時寫進 `session.json` 的相同）。
+    /// 開始之前是空字串。
+    public var sources: String { session?.sources ?? "" }
+
     /// 收音中斷中（`suspendCapture()` 之後、或重新開始失敗），還沒有接著錄。
     public var isCaptureInterrupted: Bool { state.withLock { $0.interruptedAt != nil } }
 

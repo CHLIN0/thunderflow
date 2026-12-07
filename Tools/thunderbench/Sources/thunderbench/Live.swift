@@ -6,10 +6,11 @@ import ThunderEngines
 ///
 /// 用來在接上麥克風與畫面之前，確認整個引擎（轉錄連線、停頓偵測、切段、翻譯）對真正的服務是通的。
 func live(_ arguments: Arguments) async throws {
-    guard arguments.positional.count >= 2 else { fail("用法：thunderbench live <音檔.wav> [--seconds N] [--events <事件.jsonl>] [--sentences] [--sentence-provisional]") }
-    let audio = try WavAudio.read(URL(fileURLWithPath: arguments.positional[1]))
-    guard audio.sampleRate == 24_000 else { fail("音檔必須是 24 kHz（目前 \(audio.sampleRate)）") }
-    let seconds = min(arguments.double("seconds", default: audio.duration), audio.duration)
+    // --dry-run：只組好設定、印出「設定：」那一行就結束（不讀音檔、不讀 API Key、不連網）
+    let dryRun = arguments.flags.contains("dry-run")
+    guard dryRun || arguments.positional.count >= 2 else {
+        fail("用法：thunderbench live <音檔.wav> [--seconds N] [--events <事件.jsonl>] [--sentences] [--sentence-provisional] [--dry-run]")
+    }
     let quiet = arguments.flags.contains("quiet")
 
     var configuration = TranscribeTranslateEngine.Configuration()
@@ -24,7 +25,7 @@ func live(_ arguments: Arguments) async throws {
         configuration.translation.sentenceProvisionalFirstWords = first
     }
     // 優先處理（OpenAI 的 service_tier，例如 priority）：較快、單價較高
-    configuration.translation.serviceTier = arguments.options["service-tier"]
+    applyTierAndTiming(arguments, to: &configuration.translation)
     if let path = arguments.options["keywords"] {
         let keywords = try String(contentsOf: URL(fileURLWithPath: path), encoding: .utf8)
             .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -36,6 +37,13 @@ func live(_ arguments: Arguments) async throws {
         configuration.translation.title = title
         configuration.link.settings.prompt = "Talk title: \(title)"
     }
+    print(configurationLine(configuration.translation))
+    fflush(stdout)
+    if dryRun { return }
+
+    let audio = try WavAudio.read(URL(fileURLWithPath: arguments.positional[1]))
+    guard audio.sampleRate == 24_000 else { fail("音檔必須是 24 kHz（目前 \(audio.sampleRate)）") }
+    let seconds = min(arguments.double("seconds", default: audio.duration), audio.duration)
     let key = apiKey()
     let engine = TranscribeTranslateEngine(configuration: configuration, apiKey: key, textModel: OpenAITextModel(apiKey: key))
 
@@ -176,4 +184,56 @@ func live(_ arguments: Arguments) async throws {
     if configuration.translation.sentences { print("整句定稿 \(sentenceCount) 句") }
     print(String(format: "中文定稿：英文確定之後 中位數 %.2f 秒、P95 %.2f 秒", median(finalDelays), p95(finalDelays)))
     print(String(format: "第一個中文字：這一段第一個英文字出現之後 中位數 %.2f 秒、P95 %.2f 秒", median(firstChineseDelays), p95(firstChineseDelays)))
+    print(statisticsLine(engine.translationStatistics, tier: configuration.translation.serviceTier))
+}
+
+/// 處理等級、範圍與備援的時間（F2）：`--service-tier`、`--tier-scope all|finals`、`--hedge-after`、`--give-up-after`。
+/// 參數不合法時印出「參數錯誤：…」並以非 0 結束，不送任何請求。
+private func applyTierAndTiming(_ arguments: Arguments, to translation: inout TranslationPlanner.Configuration) {
+    func invalid(_ message: String) -> Never { fail("參數錯誤：\(message)") }
+    for name in ["service-tier", "tier-scope", "hedge-after", "give-up-after"] where arguments.flags.contains(name) {
+        invalid("--\(name) 後面要接一個值")
+    }
+    translation.serviceTier = arguments.options["service-tier"]
+    switch arguments.options["tier-scope"] ?? "all" {
+    case "all": translation.serviceTierScope = .all
+    case "finals": translation.serviceTierScope = .finalsOnly
+    case let other: invalid("--tier-scope 只能是 all 或 finals（收到 \(other)）")
+    }
+    func seconds(_ name: String, in range: ClosedRange<Double>) -> Double? {
+        guard let raw = arguments.options[name] else { return nil }
+        guard let value = Double(raw), value.isFinite else { invalid("--\(name) 要是一個數字（收到 \(raw)）") }
+        guard range.contains(value) else {
+            invalid("--\(name) 要在 \(format(range.lowerBound))–\(format(range.upperBound)) 秒之間（收到 \(raw)）")
+        }
+        return value
+    }
+    if let hedge = seconds("hedge-after", in: 0.5...10) { translation.hedgeAfter = hedge }
+    if let giveUp = seconds("give-up-after", in: 2...30) { translation.giveUpAfter = giveUp }
+    guard translation.hedgeAfter < translation.giveUpAfter else {
+        invalid("--hedge-after（\(format(translation.hedgeAfter)) 秒）要比 --give-up-after（\(format(translation.giveUpAfter)) 秒）短")
+    }
+}
+
+private func format(_ seconds: Double) -> String { String(format: "%g", seconds) }
+
+/// 開頭（和 --dry-run）印出的設定：實際交給引擎的翻譯設定。
+private func configurationLine(_ translation: TranslationPlanner.Configuration) -> String {
+    let scope = translation.serviceTierScope == .finalsOnly ? "finals" : "all"
+    return "設定：tier=\(translation.serviceTier ?? "none") scope=\(scope) hedgeAfter=\(format(translation.hedgeAfter)) "
+        + "giveUpAfter=\(format(translation.giveUpAfter)) sentences=\(translation.sentences ? "yes" : "no") "
+        + "sentenceProvisional=\(translation.sentenceProvisional ? "yes" : "no")"
+}
+
+/// 結束時印出的請求統計（`TranslationPlanner.Statistics`）。
+private func statisticsLine(_ statistics: TranslationPlanner.Statistics, tier: String?) -> String {
+    let label = tier ?? "priority"
+    func part(_ name: String, _ counts: TranslationPlanner.Statistics.Counts) -> String {
+        "\(name) \(counts.requests)（\(label) \(counts.tiered)、備援 \(counts.hedges)、重試 \(counts.retries)、簡體字重試 \(counts.simplifiedRetries)）"
+    }
+    return "翻譯請求：" + [
+        part("逐段定稿", statistics.segmentFinals), part("整句", statistics.sentences),
+        part("逐段暫定", statistics.segmentProvisionals), part("整句暫定", statistics.sentenceProvisionals),
+        "取消 \(statistics.cancelled)",
+    ].joined(separator: "、")
 }

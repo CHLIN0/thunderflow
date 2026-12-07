@@ -52,6 +52,8 @@ public struct TranslationPlanner: Sendable {
         public var sentenceProvisionalFirstWords: Int?
         /// OpenAI 的處理等級（`priority`：每個請求快約 0.14 秒、單價較高；HANDOVER.md P11）。nil 表示預設，App 預設不用。
         public var serviceTier: String?
+        /// `serviceTier` 用在哪些請求（F2）。`serviceTier` 是 nil 時沒有作用。
+        public var serviceTierScope: ServiceTierScope = .all
         /// 場次資訊與關鍵詞：放進提示，讓專有名詞保留原文。
         public var title: String = ""
         public var event: String = ""
@@ -59,6 +61,61 @@ public struct TranslationPlanner: Sendable {
         public var keywords: [String] = []
 
         public init() {}
+    }
+
+    /// 處理等級用在哪些請求（DESIGN.md 5.6.2 節，F2）。
+    public enum ServiceTierScope: String, Sendable, Equatable {
+        /// 每一種請求都用。
+        case all
+        /// 只有定稿類：逐段的定稿與整句（含重試與備援）。逐段與整句的暫定譯文用預設的等級。
+        case finalsOnly
+    }
+
+    /// 送出的請求的統計（給實驗用，不影響行為）：每一種請求送了幾個、其中幾個帶處理等級、為什麼送，以及取消了幾個。
+    public struct Statistics: Sendable, Equatable {
+        public struct Counts: Sendable, Equatable {
+            /// 送出的請求數（含備援與重試）。
+            public var requests: Int
+            /// 其中帶處理等級（`serviceTier` 不是 nil）的。
+            public var tiered: Int
+            /// 其中是備援（一段時間沒有輸出，再送一個相同的）的。
+            public var hedges: Int
+            /// 其中是失敗或輸出是空的之後重試的。
+            public var retries: Int
+            /// 其中是譯文出現簡體字之後重試的。
+            public var simplifiedRetries: Int
+
+            public init(requests: Int = 0, tiered: Int = 0, hedges: Int = 0, retries: Int = 0, simplifiedRetries: Int = 0) {
+                self.requests = requests
+                self.tiered = tiered
+                self.hedges = hedges
+                self.retries = retries
+                self.simplifiedRetries = simplifiedRetries
+            }
+        }
+
+        public var segmentFinals: Counts
+        public var sentences: Counts
+        public var segmentProvisionals: Counts
+        public var sentenceProvisionals: Counts
+        /// 排程要求取消的請求數（各種請求合計）。
+        public var cancelled: Int
+
+        public init(
+            segmentFinals: Counts = Counts(), sentences: Counts = Counts(), segmentProvisionals: Counts = Counts(),
+            sentenceProvisionals: Counts = Counts(), cancelled: Int = 0
+        ) {
+            self.segmentFinals = segmentFinals
+            self.sentences = sentences
+            self.segmentProvisionals = segmentProvisionals
+            self.sentenceProvisionals = sentenceProvisionals
+            self.cancelled = cancelled
+        }
+    }
+
+    /// 為什麼送出這個請求（統計用）。
+    private enum Reason {
+        case first, hedge, retry, simplified
     }
 
     public enum Effect: Sendable, Equatable {
@@ -171,6 +228,8 @@ public struct TranslationPlanner: Sendable {
     }
 
     public let configuration: Configuration
+    /// 到目前為止送出的請求的統計。
+    public private(set) var statistics = Statistics()
 
     private var finals: [Int: Final] = [:]
     /// 還沒送出定稿的段，依確定的順序。
@@ -242,7 +301,7 @@ public struct TranslationPlanner: Sendable {
         if history.count > configuration.contextSegments + 1 { history.removeFirst(history.count - configuration.contextSegments - 1) }
         finals[segment] = Final(english: text, context: context, startedAt: now)
         queue.append(segment)
-        effects += startAttempt(for: .segment(segment))
+        effects += startAttempt(for: .segment(segment), reason: .first)
         guard configuration.sentences else { return effects }
 
         segmentSentence[segment] = open.number
@@ -287,16 +346,16 @@ public struct TranslationPlanner: Sendable {
         if configuration.sentences, segmentEnglish[segment] != nil { segmentEnglish[segment] = text }
         if var final = finals[segment] {
             for request in final.inFlight.sorted() {
-                effects.append(.cancel(request: request))
+                effects.append(cancel(request))
                 requests[request] = nil
             }
             final = Final(english: text, context: final.context, startedAt: now, emitted: final.emitted, closes: final.closes)
             finals[segment] = final
-            effects += startAttempt(for: .segment(segment))
+            effects += startAttempt(for: .segment(segment), reason: .first)
         } else if configuration.sentences, segmentSentence[segment] != nil {
             // 這一段自己的定稿早就送出了：重翻的結果只留著當整句的備用
             finals[segment] = Final(english: text, context: [], startedAt: now, emitted: true)
-            effects += startAttempt(for: .segment(segment))
+            effects += startAttempt(for: .segment(segment), reason: .first)
         } else {
             return effects + segmentFinished(segment, text: text, at: now)
         }
@@ -373,14 +432,14 @@ public struct TranslationPlanner: Sendable {
             } else if ChineseScript.containsSimplified(output), !final.strict {
                 // 出現簡體字：重試一次，這一次明確要求只用繁體字
                 for other in final.inFlight.sorted() {
-                    effects.append(.cancel(request: other))
+                    effects.append(cancel(other))
                     requests[other] = nil
                 }
                 final.inFlight = []
                 final.strict = true
                 final.fallback = output
                 self[job] = final
-                effects += startAttempt(for: job)
+                effects += startAttempt(for: job, reason: .simplified)
             } else {
                 effects += resolve(job, .translated(output))
             }
@@ -436,7 +495,7 @@ public struct TranslationPlanner: Sendable {
                 effects += resolve(job, final.fallback.map { .translated($0) } ?? .failed)
             } else if !final.hedged, !final.gotOutput, now >= final.startedAt + configuration.hedgeAfter {
                 self[job]?.hedged = true
-                if final.attempts < configuration.maximumAttempts { effects += startAttempt(for: job) }
+                if final.attempts < configuration.maximumAttempts { effects += startAttempt(for: job, reason: .hedge) }
             }
         }
         if configuration.sentences, !open.segments.isEmpty, let activity = open.lastActivityAt,
@@ -446,13 +505,13 @@ public struct TranslationPlanner: Sendable {
             effects += closeSentence(at: now)
         }
         if let inFlight = live.inFlight, now >= inFlight.startedAt + configuration.provisionalTimeout {
-            effects.append(.cancel(request: inFlight.request))
+            effects.append(cancel(inFlight.request))
             requests[inFlight.request] = nil
             live.inFlight = nil
             effects += startProvisionalIfDue(at: now)
         }
         if let inFlight = draft?.inFlight, now >= inFlight.startedAt + configuration.provisionalTimeout {
-            effects.append(.cancel(request: inFlight.request))
+            effects.append(cancel(inFlight.request))
             requests[inFlight.request] = nil
             draft?.inFlight = nil
             effects += startDraftIfDue(at: now)
@@ -477,7 +536,7 @@ public struct TranslationPlanner: Sendable {
         }
     }
 
-    private mutating func startAttempt(for job: Job) -> [Effect] {
+    private mutating func startAttempt(for job: Job, reason: Reason) -> [Effect] {
         guard var final = self[job] else { return [] }
         let request = nextRequest
         nextRequest += 1
@@ -490,6 +549,10 @@ public struct TranslationPlanner: Sendable {
             case .segment: makeRequest(text: final.english, context: final.context, isFinal: true, strict: final.strict)
             case .sentence: makeSentenceRequest(english: final.english, context: currentContext(final.span), strict: final.strict)
             }
+        switch job {
+        case .segment: Self.count(&statistics.segmentFinals, content, reason)
+        case .sentence: Self.count(&statistics.sentences, content, reason)
+        }
         return [.start(request: request, content)]
     }
 
@@ -497,7 +560,7 @@ public struct TranslationPlanner: Sendable {
     private mutating func attemptEnded(for job: Job, at now: TimeInterval) -> [Effect] {
         guard let final = self[job], final.outcome == nil, final.inFlight.isEmpty else { return [] }
         if final.attempts < configuration.maximumAttempts, now < final.startedAt + configuration.giveUpAfter {
-            return startAttempt(for: job)
+            return startAttempt(for: job, reason: .retry)
         }
         return resolve(job, final.fallback.map { .translated($0) } ?? .failed)
     }
@@ -506,7 +569,7 @@ public struct TranslationPlanner: Sendable {
         guard var final = self[job] else { return [] }
         var effects: [Effect] = []
         for request in final.inFlight.sorted() {
-            effects.append(.cancel(request: request))
+            effects.append(cancel(request))
             requests[request] = nil
         }
         final.inFlight = []
@@ -587,7 +650,7 @@ public struct TranslationPlanner: Sendable {
             span: Span(first: first, last: last, context: context, viaQueue: viaQueue))
         open = OpenSentence(number: number + 1)
         forgetOldSentences()
-        return ended + startAttempt(for: .sentence(number))
+        return ended + startAttempt(for: .sentence(number), reason: .first)
     }
 
     /// 已經結束的第 `number` 句又有變動（併入晚到的尾巴）：用新的英文重翻整句。已經送出的，翻完再送一次。
@@ -595,12 +658,12 @@ public struct TranslationPlanner: Sendable {
         guard let final = sentenceFinals[number], let span = final.span else { return [] }
         var effects: [Effect] = []
         for request in final.inFlight.sorted() {
-            effects.append(.cancel(request: request))
+            effects.append(cancel(request))
             requests[request] = nil
         }
         let english = (span.first...span.last).compactMap { segmentEnglish[$0] }.joined(separator: " ")
         sentenceFinals[number] = Final(english: english, context: [], startedAt: now, emitted: final.emitted, span: span)
-        return effects + startAttempt(for: .sentence(number))
+        return effects + startAttempt(for: .sentence(number), reason: .first)
     }
 
     /// 送出第 `number` 句的整句定稿。整句失敗時改用各段自己的定稿接起來；
@@ -628,7 +691,7 @@ public struct TranslationPlanner: Sendable {
         for segment in span.first...span.last {
             guard var final = finals[segment] else { continue }
             for request in final.inFlight.sorted() {
-                effects.append(.cancel(request: request))
+                effects.append(cancel(request))
                 requests[request] = nil
             }
             final.inFlight = []
@@ -684,14 +747,16 @@ public struct TranslationPlanner: Sendable {
         live.requestedWords = live.words
         live.requestedAt = now
         let context = history.suffix(configuration.contextSegments).map(\.text)
-        return [.start(request: request, makeRequest(text: live.text, context: context, isFinal: false, strict: false))]
+        let content = makeRequest(text: live.text, context: context, isFinal: false, strict: false)
+        Self.count(&statistics.segmentProvisionals, content, .first)
+        return [.start(request: request, content)]
     }
 
     /// 進行中的這一段結束了（確定，或重新開始）：取消還沒回來的暫定譯文。
     private mutating func endProvisional() -> [Effect] {
         var effects: [Effect] = []
         if let inFlight = live.inFlight {
-            effects.append(.cancel(request: inFlight.request))
+            effects.append(cancel(inFlight.request))
             requests[inFlight.request] = nil
         }
         live = Live()
@@ -728,7 +793,9 @@ public struct TranslationPlanner: Sendable {
         draft = current
         // 前文只帶已經翻好的句子：只有英文的那一句，模型常常會把它也翻進這一句（HANDOVER.md P11）
         let context = recent.suffix(configuration.sentenceContext).filter { $0.chinese != nil }
-        return [.start(request: request, makeDraftRequest(english: english, context: Array(context), shown: current.shown))]
+        let content = makeDraftRequest(english: english, context: Array(context), shown: current.shown)
+        Self.count(&statistics.sentenceProvisionals, content, .first)
+        return [.start(request: request, content)]
     }
 
     /// 暫定譯文可以顯示：沒有簡體字，也沒有原文沒有的英文字（3 個字母以上；模型偶爾會把雜訊輸出來）。
@@ -755,10 +822,34 @@ public struct TranslationPlanner: Sendable {
         draft = nil
         guard let inFlight = current.inFlight else { return [] }
         requests[inFlight.request] = nil
-        return [.cancel(request: inFlight.request)]
+        return [cancel(inFlight.request)]
+    }
+
+    // MARK: 統計
+
+    private static func count(_ counts: inout Statistics.Counts, _ content: TextRequest, _ reason: Reason) {
+        counts.requests += 1
+        if content.serviceTier != nil { counts.tiered += 1 }
+        switch reason {
+        case .first: break
+        case .hedge: counts.hedges += 1
+        case .retry: counts.retries += 1
+        case .simplified: counts.simplifiedRetries += 1
+        }
+    }
+
+    /// 取消一個請求（記進統計）。
+    private mutating func cancel(_ request: Int) -> Effect {
+        statistics.cancelled += 1
+        return .cancel(request: request)
     }
 
     // MARK: 請求的內容
+
+    /// 這個請求用的處理等級：定稿類照設定；暫定譯文在只加速定稿時用預設（nil）。
+    private func tier(isFinal: Bool) -> String? {
+        isFinal || configuration.serviceTierScope == .all ? configuration.serviceTier : nil
+    }
 
     private func makeRequest(text: String, context: [String], isFinal: Bool, strict: Bool) -> TextRequest {
         var parts: [String] = []
@@ -772,7 +863,7 @@ public struct TranslationPlanner: Sendable {
             input: parts.joined(separator: "\n\n"),
             maxOutputTokens: 400,
             reasoningEffort: "none",
-            serviceTier: configuration.serviceTier)
+            serviceTier: tier(isFinal: isFinal))
     }
 
     /// 整句的請求：前文是最近幾句的英文與已經翻好的中文，最後是這一句的英文。
@@ -789,7 +880,7 @@ public struct TranslationPlanner: Sendable {
             input: parts.joined(separator: "\n\n"),
             maxOutputTokens: 400,
             reasoningEffort: "none",
-            serviceTier: configuration.serviceTier)
+            serviceTier: tier(isFinal: true))
     }
 
     /// 整句的暫定譯文的請求：前文（最近幾句的英文與中文）、畫面上的暫定譯文、這一句目前聽到的部分。
@@ -807,7 +898,7 @@ public struct TranslationPlanner: Sendable {
             input: parts.joined(separator: "\n\n"),
             maxOutputTokens: 400,
             reasoningEffort: "none",
-            serviceTier: configuration.serviceTier)
+            serviceTier: tier(isFinal: false))
     }
 
     /// 整句的暫定譯文的提示（HANDOVER.md P11 的實驗：保留畫面上的字，翻錯或接不通順時才改）。

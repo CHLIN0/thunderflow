@@ -190,6 +190,14 @@ private struct StatusStrip: View {
             HStack(spacing: 8) {
                 IndicatorView(.recorder(shown))
                 if recording { ElapsedTime() }
+                // 這一場的短碼（F1）：給人看、口頭講的別名；滑鼠停留看得到完整的場次 ID
+                if recording, let code = model.recordingShortCode, let id = model.recordingID {
+                    Button(code) { model.copyShortCode() }
+                        .buttonStyle(.plain)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .help("場次 ID：\(id.uuidString)（點一下複製短碼）")
+                }
             }
             .fixedSize()
             if recording {
@@ -227,6 +235,16 @@ private struct StatusStrip: View {
                 }
                 .buttonStyle(NeutralButtonStyle())
                 .help("複製逐字稿路徑：即時逐字稿（live-transcript.txt），給 AI agent 讀")
+                Button {
+                    Task { await model.copyLiveForAgent() }
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("複製給 agent", systemImage: "sparkles").fixedSize()
+                        Label("複製給 agent", systemImage: "sparkles").labelStyle(.iconOnly).fixedSize()
+                    }
+                }
+                .buttonStyle(NeutralButtonStyle())
+                .help("複製一段提示，貼給 AI agent，它就知道這一場在哪裡、怎麼讀最新內容")
             }
             FloatingCaptionsToggle()
             DisplayOptionsButton()
