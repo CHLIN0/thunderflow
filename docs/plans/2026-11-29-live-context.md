@@ -256,6 +256,9 @@ host 回覆：
 - App 的 Keychain 項目 `io.github.ruan330.thunderflow`／`openai-api-key` 呼叫 OpenAI 回 401，BR 說是過期了。
 - 正在跑的 App（`wt-w3` build，PID 68598）設定頁可以直接換 OpenAI Key，已叫到前景。
 - Anthropic、xAI 的 Key 要等 W6a 做完、重新打包啟動後才能在 App 裡設定。
+- 2026-12-07 BR 換好 OpenAI Key，host 以 /v1/models 驗證（HTTP 200）。
+- 派 B4：Codex gpt-6.2-sol high，上限 5 美元，只送公開內容。內容是 luna／terra／sol 的延遲、成本、品質，prompt caching 實測，並補完 B3 的翻譯盲評與 OpenAI 對照。
+- BR 說 Key「不用區分」。`CLAUDE.md`、`Scripts/measure-recording.sh`、`Scripts/phone-selftest.sh` 仍讀開發用項目 `thunderflow-openai-dev`，這個項目在這台 Mac 不存在。建議併入 W6a：改成讀 App 的項目或在設定裡選，由 builder 改。
 
 ## Follow-up（owner host，未建 builder 波）
 
