@@ -25,6 +25,7 @@
 | W4a | 畫面紀錄：換頁才存圖、右邊的畫面面板、預設檔＋自訂 fps／解析度／品質、負擔顯示、自動降級；agent 讀得到 `frames/` | BR 2026-11-30 提出；brief `docs/briefs/w4-screen-record.md`、矩陣 E1–E12；design gate 兩輪＋host 補完；BR 2026-11-30 說「開始」並要求加快、多用 GPT：builder Codex gpt-6.2-sol high（`task/w4a-screen-stills`，base ca0e1b9），和 W3 同時做：先做不碰版面的部分，W3 完成後 rebase 再接面板；head 1b7a6f6（base W3 9963805）。**卡住**：decision-safety 擋下 builder 對 5 個既有檔的修改（事件 065650ccdabd882f10bf10fc，理由「可能覆蓋未提交變更」，事後確認 5 檔是乾淨的，可能是誤判）；照規則由 BR 決定，修改整理成 review patch（scratchpad `w4a-blocked-065650cc.patch`），沒套用前整包編不過。盲審 Claude Opus 5.5 在 /tmp 的副本套 patch 審：round 1 CHANGES（每場只存得下第一張、測試與 App 編譯不過），修正 head da200c4，round 2 進行中；E10 要螢幕錄製權限（被拒、沒重試），待 BR |
 | W4b | 畫面紀錄的錄影模式：HEVC／H.264、fps、解析度、碼率 | brief `docs/briefs/w4b-screen-video.md`、矩陣 V0–V10；design gate 兩輪＋host 補完；2026-11-30 開工（builder Codex gpt-6.2-sol high，`task/w4b-screen-video`，base W4a da200c4；head 893e1b7：V0 通過、HEVC 1 Mbps 實測 1.006、4 Mbps 實測 4.032；測試已提交、實作未做）。**又被擋**：builder 修自己新測試的混合指令被 decision-safety 擋下（1d5f4c7ed1e32be8840ef175，0.84，「覆寫未提交變更」），修改寫成 patch 待 BR（2026-11-30 更正：原本的 `w4b-test-compile-review.patch` 不完整，副本實編還有 `ScreenVideoTests.swift` 漏一個 `\.` 與 `ScreenVideoSettingsTests.swift` 在 `#expect` 裡呼叫 mutating 方法兩處編不過；改用 `scratchpad/w4b-tests-compile.patch`，副本先套 W4a 的 patch 再套它：編得過，18 個測試全紅、原因都是空殼回空值。BR 看不懂 patch 檔，白話審查頁是報告站的 `approve.html`）：五個被擋的檔一律不動，W4b 需要的改動寫成第二份 patch（`w4b-five-files.patch`，疊在 W4a 的 patch 上），在 /tmp 的副本套兩份 patch 編譯測試；螢幕錄製權限沒給時，V0 改用不擷取螢幕、直接把合成畫面餵給 AVAssetWriter 的編碼實驗（V0 量的就是編碼器） |
 | W5 | 匯入影片：把現成的影片或音檔做成一場普通的場次（聲音＋換頁畫面＋逐字稿＋翻譯＋精修＋摘要），預設用 Mac 內建的本機辨識 | BR 2026-12-06 提出（含「一小時一塊美金太貴，探討本機或更便宜的方案」）；提案與實測見下方「W5 提案」，等 BR 回覆決定事項並說「開始」 |
+| W6 | 模型供應商與配置檔：多家 API Key（OpenAI、Anthropic、xAI）、翻譯／精修／摘要可選不同家的模型並標示每百萬 token 價格與實測延遲、Anthropic 走 prompt caching；配置檔可編輯、另存、匯出 | BR 2026-12-07 提出；見下方「W6 提案」，等 BR 說「開始」 |
 | 之後 | 延遲儀表、知識整理員＋實際用量的費用、MCP stdio、畫面紀錄、分軌錄音與回音處理 | 依報告網站的路線圖，每波開始前等 BR 說「開始」 |
 
 W1a 與 W1b 改的檔案不重疊，可以同時做，各自一個 builder、各自一個 task 分支，完成後合進 `br/live-context`。
@@ -217,6 +218,44 @@ host 回覆：
 **要 BR 決定（第二版）**：(1) 匯入辨識用 Qwen3-ASR 1.7B，0.6B 當快速選項；(2) 先做成本機小工具；(3) FluidAudio 分辨講者；(4) 保存改本機正本；(5) 和 P1–P3 同時做。以下是第一版的決定事項，留作紀錄。
 
 **第一版的決定事項**：(1) 預設辨識（建議 Mac 內建；已被 B1 推翻）；(2) 要不要另加第三方本機模型（Whisper／Parakeet；fork 允許但要值得，建議先不加）；(3) Gemini／千問「看整部影片」只當之後的實驗、不當主幹（要上傳整部影片、時間戳未驗證）；(4) 原始影片不複製進場次，只記位置＋抽出的聲音與畫面（建議）或整部複製；(5) 和 P1–P3 小修的先後。
+
+## W6 提案：模型供應商與配置檔（2026-12-07，待 BR 說「開始」）
+
+**BR 原話（語音輸入）**
+- 配置檔「也要可以讓 user 自己去調整之後另存」，不要寫死。
+- 「Luna、Terra 我應該都會有可能用，這取決於我使用的當下可以接受多少延遲」，要讓使用者知道延遲和成本。
+- 成本除了每小時，也要用「每一百萬 token 多少錢」這種標準寫法。
+- 「前面的內容是不會改的，可以用 cache 的方式去降低 token 的消耗嗎？」
+- Claude 的 API 也有額度可以用，兩者都試。API Key 不只 OpenAI，Grok 之類也可以支援，「先做一點點就好」。
+- API Key 不用區分開發用與 App 用，BR 設定的就是可用的。舊的那組過期了，會重新設定。
+
+**分波**
+
+- **W6a 供應商與翻譯模型**
+  - 設定頁新增「API Key」區：OpenAI、Anthropic、xAI 各一欄，存在 Keychain，附「測試連線」。
+  - 即時翻譯、滾動精修、摘要各自一個下拉選單，可以選不同家的模型。每個選項標示：
+    - 每百萬 token 的輸入／輸出價格；
+    - 每小時的估算；
+    - 實測延遲（沒有實測就寫「未測」）。
+  - Anthropic 的翻譯走 Messages API，固定不變的前綴（系統提示、場次資訊、術語表、已定稿的前文）標成可快取。
+  - xAI 只做 Key、測試連線、模型可選，不另外最佳化。
+  - Lane：Strict，因為涉及憑證與多檔功能。
+- **W6b 配置檔**
+  - 官方配置檔唯讀，可以「另存為」自訂配置檔，也能改名、刪除。
+  - 改了任一項就標示「已修改」，可以另存。
+  - 配置檔存成 JSON 檔，符合「檔案就是資料」，可以匯出、匯入。
+  - 本機模型的選項等 W5 的本機小工具做好後才會出現。
+- **B4 實驗（不用等「開始」，等 BR 換好 Key 就跑）**
+  - 比較 gpt-6-luna、gpt-6.1-terra（Anthropic 的 Key 設好後加 Claude Haiku 5.5、Sonnet 5.5）：白字延遲、成本、翻譯品質盲評。
+  - 量 prompt caching 的命中率與實際省下的 token：OpenAI 自動快取有最短長度的門檻，每句的請求可能太短，要實測；滾動精修帶長前文，預期效果最大。
+  - 同時補跑 B3b 的翻譯盲評。
+
+**已知價格**（DESIGN 第 10 節，每百萬 token 輸入／輸出）：`gpt-6-luna` 0.10／0.50、`gpt-6.1-terra` 1／5、`gpt-6.2-sol` 2／10 美元。Claude 與 xAI 的價格在 B4 前以官方頁查證。
+
+**Key 的現況（2026-12-07）**
+- App 的 Keychain 項目 `io.github.ruan330.thunderflow`／`openai-api-key` 呼叫 OpenAI 回 401，BR 說是過期了。
+- 正在跑的 App（`wt-w3` build，PID 68598）設定頁可以直接換 OpenAI Key，已叫到前景。
+- Anthropic、xAI 的 Key 要等 W6a 做完、重新打包啟動後才能在 App 裡設定。
 
 ## Follow-up（owner host，未建 builder 波）
 
